@@ -24,6 +24,7 @@ import { RecentDeliveries } from '../features/matches/RecentDeliveries';
 import { PredictionPanel } from '../features/predictions/PredictionPanel';
 import { ScorecardPanel } from '../features/scorecard/ScorecardPanel';
 import { useMatchSocket } from '../hooks/useMatchSocket';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { normalizeApiError } from '../lib/apiError';
 import { fetchChatHistory } from '../services/chatService';
 import {
@@ -37,10 +38,9 @@ import {
 import { fetchMatchCommentary } from '../services/qaService';
 import { type ChatMessage, mergeChatMessages } from '../types/chat';
 
-type DesktopTab = 'commentary' | 'scorecard' | 'ask';
-type MobileTab = 'commentary' | 'scorecard' | 'predict' | 'chat' | 'ask';
+type MatchTab = 'commentary' | 'scorecard' | 'predict' | 'chat' | 'ask';
 
-const MOBILE_TABS: Array<{ id: MobileTab; label: string; icon: typeof BookOpen }> = [
+const MOBILE_TABS: Array<{ id: MatchTab; label: string; icon: typeof BookOpen }> = [
   { id: 'commentary', label: 'Commentary', icon: BookOpen },
   { id: 'scorecard', label: 'Scorecard', icon: ClipboardList },
   { id: 'predict', label: 'Predict', icon: Trophy },
@@ -48,10 +48,17 @@ const MOBILE_TABS: Array<{ id: MobileTab; label: string; icon: typeof BookOpen }
   { id: 'ask', label: 'Ask AI', icon: Sparkles },
 ];
 
+const DESKTOP_TABS: Array<{ id: MatchTab; label: string; icon: typeof BookOpen }> = [
+  { id: 'commentary', label: 'Commentary', icon: BookOpen },
+  { id: 'scorecard', label: 'Scorecard', icon: ClipboardList },
+  { id: 'ask', label: 'Ask the Match', icon: Sparkles },
+];
+
 export function MatchCentrePage() {
   const { id } = useParams<{ id: string }>();
   const matchId = id?.trim() || 'demo';
   const queryClient = useQueryClient();
+  const isDesktop = useMediaQuery('(min-width: 1024px)', true);
 
   const [state, dispatch] = useReducer(liveMatchReducer, initialLiveMatchState);
   const [isLoading, setIsLoading] = useState(true);
@@ -63,8 +70,8 @@ export function MatchCentrePage() {
   const [chatNextCursor, setChatNextCursor] = useState<string | null>(null);
   const [chatLoading, setChatLoading] = useState(true);
 
-  const [desktopTab, setDesktopTab] = useState<DesktopTab>('commentary');
-  const [mobileTab, setMobileTab] = useState<MobileTab>('commentary');
+  // Single unified activeTab state: on desktop, predict/chat live in the sidebar so fallback to commentary
+  const [activeTab, setActiveTab] = useState<MatchTab>('commentary');
   const [announcement, setAnnouncement] = useState<string>('');
 
   const cycleBallsRef = useRef(state.cycleBalls);
@@ -146,14 +153,17 @@ export function MatchCentrePage() {
     dispatch({ type: 'RESET_MATCH', matchId });
 
     try {
-      const [matchSummary, ballsRes, winRes, lbRes, chatRes] = await Promise.all([
+      // Fetch summary first so we load only the active cycle (avoids growing multi-cycle payload)
+      const [matchSummary, winRes, lbRes, chatRes] = await Promise.all([
         fetchMatchById(matchId),
-        fetchMatchBallsSince(matchId, 0),
         fetchPredictionWindow(matchId).catch(() => null),
         fetchLeaderboard(matchId).catch(() => null),
         fetchChatHistory(matchId, { limit: 50 }).catch(() => null),
       ]);
 
+      if (activeMatchIdRef.current !== matchId) return;
+
+      const ballsRes = await fetchMatchBallsSince(matchId, 0, matchSummary.currentCycle);
       if (activeMatchIdRef.current !== matchId) return;
 
       let allBalls = ballsRes.balls;
@@ -296,6 +306,12 @@ export function MatchCentrePage() {
     );
   }
 
+  const effectivePrimaryTab: MatchTab =
+    isDesktop && (activeTab === 'predict' || activeTab === 'chat')
+      ? 'commentary'
+      : activeTab;
+  const tabList = isDesktop ? DESKTOP_TABS : MOBILE_TABS;
+
   return (
     <AppLayout connectionStatus={connectionStatus} onRetryConnection={reconnectNow}>
       {/* Polite screen-reader region reserved for wickets/milestones only */}
@@ -337,56 +353,100 @@ export function MatchCentrePage() {
 
           <RecentDeliveries balls={state.cycleBalls} />
 
-          {/* Mobile accessible horizontal tab bar */}
-          <div
-            role="tablist"
-            aria-label="Match centre sections"
-            className="kb-scrollbar-none flex gap-1.5 overflow-x-auto rounded-xl border border-[var(--kb-border)] bg-[var(--kb-surface)] p-1.5 lg:hidden"
-          >
-            {MOBILE_TABS.map((tab) => {
-              const Icon = tab.icon;
-              const selected = mobileTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  id={`mobile-tab-${tab.id}`}
-                  role="tab"
-                  type="button"
-                  aria-selected={selected}
-                  aria-controls={`mobile-panel-${tab.id}`}
-                  onClick={() => setMobileTab(tab.id)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
-                    selected
-                      ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
-                      : 'text-[var(--kb-text-muted)] hover:bg-[var(--kb-elevated)] hover:text-[var(--kb-text)]'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Mobile single-column active panel */}
-          <div className="lg:hidden">
-            {mobileTab === 'commentary' ? (
-              <div id="mobile-panel-commentary" role="tabpanel" aria-labelledby="mobile-tab-commentary">
-                <CommentaryFeed balls={state.cycleBalls} />
-              </div>
-            ) : null}
-            {mobileTab === 'scorecard' ? (
-              <div id="mobile-panel-scorecard" role="tabpanel" aria-labelledby="mobile-tab-scorecard">
-                <ScorecardPanel match={state.match} cycleBalls={state.cycleBalls} />
-              </div>
-            ) : null}
-            {mobileTab === 'predict' ? (
+          {/* Single mounted instance of every feature panel (no duplicate DOM/queries/effects) */}
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(340px,1fr)] lg:items-start">
+            <div className="min-w-0 space-y-4">
               <div
-                id="mobile-panel-predict"
-                role="tabpanel"
-                aria-labelledby="mobile-tab-predict"
-                className="space-y-4"
+                role="tablist"
+                aria-label="Match centre sections"
+                className="kb-scrollbar-none flex gap-1.5 overflow-x-auto rounded-xl border border-[var(--kb-border)] bg-[var(--kb-surface)] p-1.5 lg:inline-flex lg:gap-1 lg:p-1"
               >
+                {tabList.map((tab) => {
+                  const Icon = tab.icon;
+                  const selected = effectivePrimaryTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      id={`match-tab-${tab.id}`}
+                      role="tab"
+                      type="button"
+                      aria-selected={selected}
+                      aria-controls={`match-panel-${tab.id}`}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors lg:px-4 lg:text-sm ${
+                        selected
+                          ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40 lg:bg-[var(--kb-elevated)] lg:text-[var(--kb-text)] lg:ring-[var(--kb-border)]'
+                          : 'text-[var(--kb-text-muted)] hover:bg-[var(--kb-elevated)] hover:text-[var(--kb-text)]'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 lg:h-4 lg:w-4" aria-hidden="true" />
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {effectivePrimaryTab === 'commentary' ? (
+                <div
+                  id="match-panel-commentary"
+                  role="tabpanel"
+                  aria-labelledby="match-tab-commentary"
+                >
+                  <CommentaryFeed balls={state.cycleBalls} />
+                </div>
+              ) : null}
+
+              {effectivePrimaryTab === 'scorecard' ? (
+                <div
+                  id="match-panel-scorecard"
+                  role="tabpanel"
+                  aria-labelledby="match-tab-scorecard"
+                >
+                  <ScorecardPanel match={state.match} cycleBalls={state.cycleBalls} />
+                </div>
+              ) : null}
+
+              {effectivePrimaryTab === 'ask' ? (
+                <div id="match-panel-ask" role="tabpanel" aria-labelledby="match-tab-ask">
+                  <AskMatchPanel matchId={state.match.id} />
+                </div>
+              ) : null}
+
+              {!isDesktop && effectivePrimaryTab === 'predict' ? (
+                <div
+                  id="match-panel-predict"
+                  role="tabpanel"
+                  aria-labelledby="match-tab-predict"
+                  className="space-y-4"
+                >
+                  <PredictionPanel
+                    matchId={state.match.id}
+                    currentCycle={state.match.currentCycle}
+                    predictionWindow={state.predictionWindow}
+                    onRefreshWindow={() => void refreshPredictionWindow()}
+                  />
+                  <LeaderboardPanel
+                    entries={state.leaderboard}
+                    cycleNumber={state.leaderboardCycle ?? state.match.currentCycle}
+                  />
+                </div>
+              ) : null}
+
+              {!isDesktop && effectivePrimaryTab === 'chat' ? (
+                <div id="match-panel-chat" role="tabpanel" aria-labelledby="match-tab-chat">
+                  <FanChatPanel
+                    matchId={state.match.id}
+                    messages={chatMessages}
+                    nextCursor={chatNextCursor}
+                    isLoading={chatLoading}
+                    onMergeMessages={mergeChat}
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            {isDesktop ? (
+              <aside aria-label="Predictions, leaderboard, and fan chat" className="space-y-4">
                 <PredictionPanel
                   matchId={state.match.id}
                   currentCycle={state.match.currentCycle}
@@ -397,10 +457,6 @@ export function MatchCentrePage() {
                   entries={state.leaderboard}
                   cycleNumber={state.leaderboardCycle ?? state.match.currentCycle}
                 />
-              </div>
-            ) : null}
-            {mobileTab === 'chat' ? (
-              <div id="mobile-panel-chat" role="tabpanel" aria-labelledby="mobile-tab-chat">
                 <FanChatPanel
                   matchId={state.match.id}
                   messages={chatMessages}
@@ -408,102 +464,8 @@ export function MatchCentrePage() {
                   isLoading={chatLoading}
                   onMergeMessages={mergeChat}
                 />
-              </div>
+              </aside>
             ) : null}
-            {mobileTab === 'ask' ? (
-              <div id="mobile-panel-ask" role="tabpanel" aria-labelledby="mobile-tab-ask">
-                <AskMatchPanel matchId={state.match.id} />
-              </div>
-            ) : null}
-          </div>
-
-          {/* Desktop 2-column rich dashboard layout */}
-          <div className="hidden gap-4 lg:grid lg:grid-cols-[minmax(0,1.6fr)_minmax(340px,1fr)] lg:items-start">
-            <div className="min-w-0 space-y-4">
-              <div
-                role="tablist"
-                aria-label="Primary match views"
-                className="inline-flex gap-1 rounded-xl border border-[var(--kb-border)] bg-[var(--kb-surface)] p-1"
-              >
-                {(
-                  [
-                    { id: 'commentary', label: 'Commentary', icon: BookOpen },
-                    { id: 'scorecard', label: 'Scorecard', icon: ClipboardList },
-                    { id: 'ask', label: 'Ask the Match', icon: Sparkles },
-                  ] as const
-                ).map((tab) => {
-                  const Icon = tab.icon;
-                  const selected = desktopTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      id={`desktop-tab-${tab.id}`}
-                      role="tab"
-                      type="button"
-                      aria-selected={selected}
-                      aria-controls={`desktop-panel-${tab.id}`}
-                      onClick={() => setDesktopTab(tab.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
-                        selected
-                          ? 'bg-[var(--kb-elevated)] text-[var(--kb-text)] ring-1 ring-[var(--kb-border)]'
-                          : 'text-[var(--kb-text-muted)] hover:text-[var(--kb-text)]'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {desktopTab === 'commentary' ? (
-                <div
-                  id="desktop-panel-commentary"
-                  role="tabpanel"
-                  aria-labelledby="desktop-tab-commentary"
-                >
-                  <CommentaryFeed balls={state.cycleBalls} />
-                </div>
-              ) : null}
-              {desktopTab === 'scorecard' ? (
-                <div
-                  id="desktop-panel-scorecard"
-                  role="tabpanel"
-                  aria-labelledby="desktop-tab-scorecard"
-                >
-                  <ScorecardPanel match={state.match} cycleBalls={state.cycleBalls} />
-                </div>
-              ) : null}
-              {desktopTab === 'ask' ? (
-                <div
-                  id="desktop-panel-ask"
-                  role="tabpanel"
-                  aria-labelledby="desktop-tab-ask"
-                >
-                  <AskMatchPanel matchId={state.match.id} />
-                </div>
-              ) : null}
-            </div>
-
-            <aside aria-label="Predictions, leaderboard, and fan chat" className="space-y-4">
-              <PredictionPanel
-                matchId={state.match.id}
-                currentCycle={state.match.currentCycle}
-                predictionWindow={state.predictionWindow}
-                onRefreshWindow={() => void refreshPredictionWindow()}
-              />
-              <LeaderboardPanel
-                entries={state.leaderboard}
-                cycleNumber={state.leaderboardCycle ?? state.match.currentCycle}
-              />
-              <FanChatPanel
-                matchId={state.match.id}
-                messages={chatMessages}
-                nextCursor={chatNextCursor}
-                isLoading={chatLoading}
-                onMergeMessages={mergeChat}
-              />
-            </aside>
           </div>
         </div>
       )}

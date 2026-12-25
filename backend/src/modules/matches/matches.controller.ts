@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Param, Query } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiNotFoundResponse,
@@ -45,14 +45,28 @@ export class MatchesController {
     description: 'Return all deliveries with seq > since (defaults to 0)',
     example: 0,
   })
+  @ApiQuery({
+    name: 'cycleNumber',
+    required: false,
+    description: 'Optional filter for efficient current-cycle initialization (supporting param)',
+    example: 1,
+  })
   @ApiOkResponse({ type: BallsListResponseDto })
-  @ApiBadRequestResponse({ description: 'Invalid since query parameter' })
+  @ApiBadRequestResponse({ description: 'Invalid since or cycleNumber query parameter' })
   @ApiNotFoundResponse({ description: 'Match not found' })
   async getBalls(
     @Param('id') id: string,
     @Query('since') rawSince?: string,
+    @Query('cycleNumber') rawCycle?: string,
   ): Promise<BallsListResponseDto> {
     const since = new ParseSinceSeqPipe().transform(rawSince);
-    return this.matchesService.getBallsSince(id, since);
+    let cycleNumber: number | undefined;
+    if (rawCycle !== undefined) {
+      if (!/^[1-9]\d*$/.test(rawCycle) || !Number.isSafeInteger(Number(rawCycle))) {
+        throw new BadRequestException('cycleNumber must be a positive integer');
+      }
+      cycleNumber = Number(rawCycle);
+    }
+    return this.matchesService.getBallsSince(id, since, cycleNumber);
   }
 }

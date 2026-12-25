@@ -21,11 +21,16 @@ export async function fetchMatchById(matchId: string): Promise<MatchSummary> {
 export async function fetchMatchBallsSince(
   matchId: string,
   since: number = 0,
+  cycleNumber?: number,
 ): Promise<BallsListResponse> {
   const safeSince = Number.isSafeInteger(since) && since >= 0 ? since : 0;
+  const params: Record<string, number> = { since: safeSince };
+  if (cycleNumber !== undefined) {
+    params.cycleNumber = cycleNumber;
+  }
   const response = await apiClient.get<BallsListResponse>(
     `/matches/${encodeURIComponent(matchId)}/balls`,
-    { params: { since: safeSince } },
+    { params },
   );
   return response.data;
 }

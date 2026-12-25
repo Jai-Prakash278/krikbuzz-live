@@ -148,18 +148,22 @@ export class MatchesService {
     return buildMatchSummaryDto(match, currentInnings);
   }
 
-  async getBallsSince(matchId: string, since: number): Promise<BallsListResponseDto> {
+  async getBallsSince(
+    matchId: string,
+    since: number,
+    cycleNumber?: number,
+  ): Promise<BallsListResponseDto> {
     const exists = await this.matchRepository.exists({ where: { id: matchId } });
     if (!exists) {
       throw new NotFoundException(`Match '${matchId}' not found`);
     }
 
-    // Never silently truncate or limit replay response; include all cycles with seq > since
+    // Never silently truncate or limit replay response; include all cycles unless explicitly filtered
     const balls = await this.ballRepository.find({
-      where: {
-        matchId,
-        seq: MoreThan(since),
-      },
+      where:
+        cycleNumber !== undefined
+          ? { matchId, cycleNumber, seq: MoreThan(since) }
+          : { matchId, seq: MoreThan(since) },
       relations: { batter: true, bowler: true },
       order: { seq: 'ASC' },
     });
