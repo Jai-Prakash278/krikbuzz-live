@@ -73,6 +73,8 @@ describe('Auth & Authorization (live PostgreSQL E2E)', () => {
 
     // Isolate test auth configuration completely from development environment
     process.env.NODE_ENV = 'test';
+    process.env.SIMULATOR_ENABLED = 'false';
+    process.env.DEMO_INIT_ENABLED = 'false';
     process.env.JWT_SECRET = TEST_JWT_SECRET;
     process.env.JWT_EXPIRES_IN = '1h';
     process.env.BCRYPT_ROUNDS = '4';

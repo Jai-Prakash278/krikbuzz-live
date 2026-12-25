@@ -4,9 +4,9 @@
 
 A real-time, mobile-first cricket match centre with AI-powered commentary, grounded Q&A, over-based predictions, and live fan chat — built as a zero-cost, open-source modular monolith.
 
-> **Current Phase:** **P2 — Authentication and Authorization (Backend)**  
-> Implemented: pnpm workspace, PostgreSQL 17 Docker Compose, NestJS backend foundation (`GET /api/health`), users & auth modules (`POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/auth/me`, bcrypt, HS256 JWT, `JwtAuthGuard`, `RolesGuard`, `pnpm db:seed:admin`), React + Vite landing page, and automated tests.  
-> Planned: Cricket Engine & Simulator / WebSockets (P3), Predictions / Leaderboard / Chat (P4), Gemini AI Integration (P5), Frontend Auth & Match Centre UI.
+> **Current Phase:** **P3 — Cricket Match Engine, Persistent Ball History & Automatic Simulator**  
+> Implemented: pnpm workspace, PostgreSQL 17 Docker Compose, NestJS backend (`GET /api/health`, auth/RBAC/admin seed, `matches` + `balls` persistence, pure cricket scoring engine, transactional processor, automatic 3s simulator for match `demo`, `GET /api/matches`, `GET /api/matches/:id/balls?since=<seq>`, ADMIN-only `POST /api/matches/:id/simulate`), React + Vite landing page, and automated tests.  
+> Planned: WebSockets (P4), Predictions & Leaderboard (P5), Fan Chat (P6), Gemini AI Integration (P7), and full frontend match centre UI.
 
 ## Repository Structure
 
@@ -23,6 +23,8 @@ krikbuzz-live/
 │   │   ├── modules/
 │   │   │   ├── auth/        # Signup, login, /me, JWT strategy, guards, decorators
 │   │   │   ├── health/      # GET /api/health module
+│   │   │   ├── matches/     # Entities, demo init, event bus, GET /matches & /balls
+│   │   │   ├── simulator/   # Pure cricket engine, tx processor, scheduler, POST /simulate
 │   │   │   └── users/       # User entity, UserRole enum, UsersService, SafeUserDto
 │   │   ├── app.module.ts
 │   │   ├── app.setup.ts

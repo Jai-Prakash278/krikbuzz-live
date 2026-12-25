@@ -3,7 +3,7 @@
 Base URL (local development): `http://localhost:3000/api`
 Interactive OpenAPI / Swagger UI: `http://localhost:3000/api/docs`
 
-> **Phase P2 Status:** `GET /api/health`, `POST /api/auth/signup`, `POST /api/auth/login`, and supporting `GET /api/auth/me` are **implemented**. All match, simulator, WebSocket, prediction, leaderboard, chat, and Gemini AI endpoints are **planned** and intentionally not implemented yet.
+> **Phase P3 Status:** Health, authentication, matches, ball history replay, and admin simulation endpoints are **implemented**. WebSockets (`/ws`), predictions, leaderboard, fan chat, and Gemini AI Q&A are **planned** for subsequent phases.
 
 ## Endpoint Summary
 
@@ -12,183 +12,143 @@ Interactive OpenAPI / Swagger UI: `http://localhost:3000/api/docs`
 | `GET` | `/api/health` | Public | **Implemented (P1)** |
 | `POST` | `/api/auth/signup` | Public (5 req/min/IP) | **Implemented (P2)** |
 | `POST` | `/api/auth/login` | Public (10 req/min/IP) | **Implemented (P2)** |
-| `GET` | `/api/auth/me` | Bearer (any authenticated user) | **Implemented (P2 — supporting)** |
-| `GET` | `/api/matches` | Public | Planned (P3) |
-| `GET` | `/api/matches/:id/balls?since=<seq>` | Public | Planned (P3) |
-| `WS` | `/ws?matchId=<id>&since=<seq>` | Optional / Token | Planned (P3) |
-| `POST` | `/api/matches/:id/predictions` | Bearer (`FAN` only) | Planned (P4) |
-| `GET` | `/api/matches/:id/leaderboard` | Public | Planned (P4) |
-| `POST` | `/api/matches/:id/chat` | Bearer (authenticated) | Planned (P4/P5) |
-| `POST` | `/api/matches/:id/ask` | Bearer (authenticated) | Planned (P5) |
-| `POST` | `/api/matches/:id/simulate` | Bearer (`ADMIN` only) | Planned (P3) |
+| `GET` | `/api/auth/me` | Bearer (authenticated) | **Implemented (P2 — supporting)** |
+| `GET` | `/api/matches` | Public | **Implemented (P3)** |
+| `GET` | `/api/matches/:id` | Public | **Implemented (P3 — supporting)** |
+| `GET` | `/api/matches/:id/balls?since=<seq>` | Public | **Implemented (P3)** |
+| `POST` | `/api/matches/:id/simulate` | Bearer (`ADMIN` only) | **Implemented (P3)** |
+| `WS` | `/ws?matchId=<id>&since=<seq>` | Optional / Token | Planned (P4) |
+| `POST` | `/api/matches/:id/predictions` | Bearer (`FAN` only) | Planned (P5) |
+| `GET` | `/api/matches/:id/leaderboard` | Public | Planned (P5) |
+| `POST` | `/api/matches/:id/chat` | Bearer (authenticated) | Planned (P6) |
+| `POST` | `/api/matches/:id/ask` | Bearer (authenticated) | Planned (P7) |
 
 ---
 
 ## Global Conventions
 
 ### Authentication
-Protected endpoints require Bearer JWT tokens (signed with HS256):
+Protected endpoints require Bearer JWT tokens (HS256):
 ```http
 Authorization: Bearer <token>
 ```
-- Payload contains `{ sub: "<user-uuid>", role: "FAN" | "ADMIN" }`.
-- Server always verifies the user still exists in PostgreSQL and resolves authorization from the **current database role**.
-- Missing, invalid, expired, or forged tokens return HTTP `401 Unauthorized`.
-- Valid authentication without required role returns HTTP `403 Forbidden`.
-
-### Standard Error Format
-All HTTP errors returned by the global exception filter follow this shape (stack traces and internal details are never exposed in production):
-```json
-{
-  "statusCode": 401,
-  "error": "Unauthorized",
-  "message": "Invalid email or password",
-  "path": "/api/auth/login",
-  "timestamp": "2026-12-25T10:30:00.000Z"
-}
-```
+- Payload: `{ sub: "<user-uuid>", role: "FAN" | "ADMIN" }`.
+- Server always checks that the user still exists in PostgreSQL and resolves authorization from the **current database role**.
+- Missing/invalid/expired/forged tokens → `401 Unauthorized`. Wrong role → `403 Forbidden`.
 
 ---
 
 ## Implemented Endpoints
 
 ### `GET /api/health`
-Public liveness probe. Exempt from rate limiting.
-
-**Response `200 OK`:**
-```json
-{
-  "status": "ok"
-}
-```
+Public liveness probe. Exempt from rate limiting. Returns exact `{"status":"ok"}`.
 
 ### `POST /api/auth/signup`
-Register a new `FAN` account. Rate limit: 5 requests/minute/IP (configurable via `SIGNUP_THROTTLE_LIMIT` and `SIGNUP_THROTTLE_TTL_MS`).
-
-- Email is trimmed, lowercased, and unique at the database level.
-- Name is trimmed and required (max 100 chars).
-- Password must be at least 8 characters and at most 72 UTF-8 bytes (bcrypt limit).
-- Public signup always assigns role `FAN`. Sending `role`, `passwordHash`, or unexpected fields returns HTTP `400`.
-- Duplicate email (including case-insensitive and concurrent duplicates) returns HTTP `409 Conflict`.
-
-**Request Body:**
-```json
-{
-  "email": "fan@example.com",
-  "password": "StrongPassword123!",
-  "name": "Cricket Fan"
-}
-```
-
-**Response `201 Created`:**
-```json
-{
-  "token": "<jwt-access-token>",
-  "user": {
-    "id": "<uuid>",
-    "name": "Cricket Fan",
-    "email": "fan@example.com",
-    "role": "FAN"
-  }
-}
-```
+Register a new `FAN` account (5 req/min/IP). Returns HTTP `201` with `{ token, user }`. Rejects duplicate email (`409`), role/passwordHash injection (`400`), passwords < 8 chars or > 72 UTF-8 bytes (`400`).
 
 ### `POST /api/auth/login`
-Authenticate an existing account. Rate limit: 10 requests/minute/IP (configurable via `LOGIN_THROTTLE_LIMIT` and `LOGIN_THROTTLE_TTL_MS`).
+Authenticate (10 req/min/IP). Returns HTTP `200` with `{ token, user }`. Unknown email and wrong password return identical HTTP `401` `"Invalid email or password"`.
 
-- Email is trimmed and lowercased before lookup.
-- Unknown email and wrong password return HTTP `401` with the identical generic message `"Invalid email or password"`.
+### `GET /api/auth/me` *(Supporting)*
+Returns `{ id, name, email, role }` for a valid Bearer token (`401` otherwise).
 
-**Request Body:**
-```json
-{
-  "email": "fan@example.com",
-  "password": "StrongPassword123!"
-}
-```
+### `GET /api/matches`
+Public endpoint returning all available matches (including always-live `demo`) with current score, overs (string, e.g. `"4.2"`), run rates, target, and latest integer sequence number.
 
 **Response `200 OK`:**
 ```json
 {
-  "token": "<jwt-access-token>",
-  "user": {
-    "id": "<uuid>",
-    "name": "Cricket Fan",
-    "email": "fan@example.com",
-    "role": "FAN"
-  }
+  "matches": [
+    {
+      "id": "demo",
+      "teamA": { "id": "<uuid>", "name": "India", "shortName": "IND" },
+      "teamB": { "id": "<uuid>", "name": "Australia", "shortName": "AUS" },
+      "format": "T20",
+      "status": "LIVE",
+      "currentCycle": 1,
+      "currentInningsNumber": 1,
+      "maxOvers": 20,
+      "battingTeamShortName": "IND",
+      "bowlingTeamShortName": "AUS",
+      "score": 16,
+      "wickets": 1,
+      "extras": 2,
+      "legalBalls": 11,
+      "overs": "1.5",
+      "currentRunRate": 8.73,
+      "targetRuns": null,
+      "requiredRunRate": null,
+      "latestSeq": 13,
+      "resultSummary": null,
+      "winnerTeamId": null
+    }
+  ]
 }
 ```
 
-### `GET /api/auth/me` *(Supporting endpoint — not assignment-mandated)*
-Restores the currently authenticated user profile for future frontend auth state initialization.
+### `GET /api/matches/:id` *(Supporting)*
+Returns a single `MatchSummaryDto` object or HTTP `404` if not found.
 
-**Headers:** `Authorization: Bearer <jwt-access-token>`
+### `GET /api/matches/:id/balls?since=<seq>`
+Exact assignment replay endpoint. Returns **every** persisted delivery with `seq > since` ordered by `seq ASC`, including deliveries from previous match cycles. Never truncates or limits the replay response.
 
-**Response `200 OK`:**
-```json
-{
-  "id": "<uuid>",
-  "name": "Cricket Fan",
-  "email": "fan@example.com",
-  "role": "FAN"
-}
-```
-
----
-
-## Planned Endpoints (Not Implemented Yet)
-
-### `GET /api/matches` *(Planned — Public)*
-List available cricket matches and their current status/scores.
-
-### `GET /api/matches/:id/balls?since=<seq>` *(Planned — Public)*
-Fetch persisted ball-by-ball history in ascending `seq` order. When `since` is supplied, return only deliveries with `seq > since`.
+- `since` defaults to `0` when omitted.
+- Negative, decimal, scientific-notation, non-numeric, empty, or unsafe integer values return HTTP `400`.
+- Unknown match returns HTTP `404`.
+- No newer deliveries returns `{"balls":[]}`.
 
 **Response `200 OK`:**
 ```json
 {
   "balls": [
     {
+      "id": "<uuid>",
+      "matchId": "demo",
+      "cycleNumber": 1,
+      "inningsNumber": 1,
       "seq": 1,
-      "innings": 1,
-      "over": 0,
-      "ballInOver": 1,
-      "runs": 4,
-      "isWicket": false
+      "overNumber": 0,
+      "deliveryInOver": 1,
+      "overs": "0.1",
+      "batterId": "<uuid>",
+      "batterName": "Aarav Sharma",
+      "bowlerId": "<uuid>",
+      "bowlerName": "Lachlan Price",
+      "outcome": "FOUR",
+      "batterRuns": 4,
+      "extraRuns": 0,
+      "totalRuns": 4,
+      "isLegal": true,
+      "isWicket": false,
+      "scoreAfter": 4,
+      "wicketsAfter": 0,
+      "legalBallsAfter": 1,
+      "createdAt": "2026-12-25T11:20:00.000Z"
     }
   ]
 }
 ```
 
-### WebSocket `/ws?matchId=<id>&since=<seq>` *(Planned)*
-Native `ws` endpoint. Replays missed balls with `seq > since` in ascending order, then streams live updates.
+### `POST /api/matches/:id/simulate` *(ADMIN only)*
+Triggers one additional simulated delivery using the same canonical transactional delivery processor as the automatic scheduler.
+- Guest → `401 Unauthorized`
+- `FAN` → `403 Forbidden`
+- Unknown match → `404 Not Found`
+- Clients cannot supply arbitrary runs, wickets, or sequence numbers.
 
-**Ball Event Payload:**
+**Response `200 OK`:**
 ```json
 {
-  "type": "ball",
-  "seq": 2,
-  "matchId": "<id>",
-  "innings": 1,
-  "over": 0,
-  "ballInOver": 2,
-  "runs": 1,
-  "isWicket": false
+  "ball": { "...BallDto..." },
+  "match": { "...MatchSummaryDto..." }
 }
 ```
 
-### `POST /api/matches/:id/predictions` *(Planned — `FAN` only)*
-Submit a runs-per-over prediction for an upcoming over. Allowed buckets: `"0-5"`, `"6-10"`, `"11+"`.
+---
 
-### `GET /api/matches/:id/leaderboard` *(Planned — Public)*
-Return ranked prediction leaderboard entries for the match.
-
-### `POST /api/matches/:id/chat` *(Planned — Authenticated)*
-Submit a fan chat message `{ text }`. Abusive messages return **HTTP `422 Unprocessable Entity`**.
-
-### `POST /api/matches/:id/ask` *(Planned — Authenticated)*
-Ask a natural-language question `{ question }`. Returns `{ answer: "..." }` grounded in backend-computed PostgreSQL statistics.
-
-### `POST /api/matches/:id/simulate` *(Planned — `ADMIN` only)*
-Trigger or control the automatic ball-by-ball match simulator. Requires Bearer JWT with role `ADMIN`.
+## Planned Endpoints (Not Implemented Yet)
+- `WS /ws?matchId=<id>&since=<seq>` — Native WebSocket streaming & replay (`{ type: "ball", seq, ... }`).
+- `POST /api/matches/:id/predictions` (`FAN` only) — `{ innings, over, bucket: "0-5" | "6-10" | "11+" }`.
+- `GET /api/matches/:id/leaderboard` (Public) — Ranked prediction leaderboard.
+- `POST /api/matches/:id/chat` (Authenticated) — `{ text }`; abusive messages return HTTP `422`.
+- `POST /api/matches/:id/ask` (Authenticated) — `{ question }`; returns `{ answer: "..." }`.

@@ -17,6 +17,8 @@ describe('Auth rate limiting (isolated E2E)', () => {
     dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
     process.env.NODE_ENV = 'test';
+    process.env.SIMULATOR_ENABLED = 'false';
+    process.env.DEMO_INIT_ENABLED = 'false';
     process.env.JWT_SECRET = crypto.randomBytes(32).toString('hex');
     process.env.JWT_EXPIRES_IN = '1h';
     process.env.BCRYPT_ROUNDS = '4';

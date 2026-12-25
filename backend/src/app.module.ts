@@ -8,9 +8,12 @@ import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
 import appConfig, { AppConfig } from './config/app.config';
 import authConfig from './config/auth.config';
 import databaseConfig, { DatabaseConfig } from './config/database.config';
+import simulatorConfig from './config/simulator.config';
 import { validateEnv } from './config/env.validation';
 import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
+import { MatchesModule } from './modules/matches/matches.module';
+import { SimulatorModule } from './modules/simulator/simulator.module';
 import { UsersModule } from './modules/users/users.module';
 
 @Module({
@@ -19,7 +22,7 @@ import { UsersModule } from './modules/users/users.module';
       isGlobal: true,
       cache: true,
       envFilePath: ['.env'],
-      load: [appConfig, authConfig, databaseConfig],
+      load: [appConfig, authConfig, databaseConfig, simulatorConfig],
       validate: validateEnv,
     }),
     ThrottlerModule.forRootAsync({
@@ -57,6 +60,8 @@ import { UsersModule } from './modules/users/users.module';
     HealthModule,
     UsersModule,
     AuthModule,
+    MatchesModule,
+    SimulatorModule,
   ],
   providers: [
     {
@@ -73,4 +78,4 @@ import { UsersModule } from './modules/users/users.module';
     },
   ],
 })
-export class AppModule {}
+export class AppModule { }

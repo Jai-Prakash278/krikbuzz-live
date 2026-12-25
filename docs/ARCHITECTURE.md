@@ -1,6 +1,6 @@
 # Krikbuzz Live — Architecture Overview
 
-> **Status:** Phase P1 (Foundation) and Phase P2 (Backend Authentication & Authorization) are implemented. Frontend auth UI, cricket simulation, WebSockets, predictions, chat, and Gemini AI integration are **planned** for subsequent phases.
+> **Status:** Phase P1 (Foundation), Phase P2 (Backend Auth & RBAC), and Phase P3 (Cricket Match Engine, Persistent Ball History & Automatic Simulator) are implemented. WebSockets, predictions, leaderboard, fan chat, Gemini AI integration, and frontend match centre UI are **planned** for subsequent phases.
 
 ## 1. Architectural Style: Modular Monolith
 
@@ -38,7 +38,17 @@ flowchart LR
 - Global `AllExceptionsFilter` returning consistent JSON error bodies without leaking stack traces or internal details in production.
 - Structured HTTP request logging interceptor and graceful shutdown hooks.
 - TypeORM PostgreSQL integration with `synchronize: false` and migration-based schema management (`src/database/data-source.ts`).
-- Implemented endpoints: `GET /api/health`, `POST /api/auth/signup`, `POST /api/auth/login`, and supporting `GET /api/auth/me`.
+- Implemented endpoints: `GET /api/health`, `POST /api/auth/signup`, `POST /api/auth/login`, supporting `GET /api/auth/me`, `GET /api/matches`, supporting `GET /api/matches/:id`, `GET /api/matches/:id/balls?since=<seq>`, and ADMIN-only `POST /api/matches/:id/simulate`.
+- Cricket Match Engine & Simulator (Phase P3 — *Implemented*):
+  - Relational PostgreSQL schema (`teams`, `players`, `matches`, `innings`, `balls`) managed via TypeORM migrations with check constraints, unique `(match_id, seq)` and `(match_id, cycle_number, innings_number)`, and over-level lookup index (`IDX_balls_over_lookup`).
+  - Overs are stored exclusively as integer `legal_balls` and formatted on output (e.g., `"9.4"`); `seq` values are strictly increasing JSON integers and **never reset** across match cycles.
+  - Pure, stateless cricket engine (`backend/src/modules/simulator/engine/`) supporting `DOT`, `SINGLE`, `DOUBLE`, `TRIPLE`, `FOUR`, `SIX`, `WICKET`, `WIDE`, `NO_BALL`, strike rotation, bowler rotation (no consecutive overs, max 4 overs/bowler), free-hit preservation on wides, and safe CRR/RRR calculations.
+  - **Simplified simulator rules:** no leg-byes/byes, no run-outs/stumpings on free hits or wides, no super overs on ties, no DRS/powerplay restrictions, fixed fictional 11-player India & Australia squads, and weighted random delivery generation.
+  - Canonical transactional processor (`DeliveryProcessorService.processNextDelivery`) acquires a `FOR UPDATE` pessimistic lock on `matches`, persists the ball, updates innings/match totals, handles innings/cycle transitions, commits, and **only after commit** publishes a typed `BallCommittedEvent` through `BallEventBusService`.
+  - **Post-commit ordering contract:** `BallEventBusService` tracks `lastPublishedSeq` per `matchId` and buffers ahead-of-order commits until gaps close, guaranteeing ascending `seq` delivery to future P4 WebSocket and P7 Gemini subscribers.
+  - **Automatic single-instance scheduler:** `SimulatorSchedulerService` waits for idempotent advisory-locked demo initialization (`DemoMatchInitializerService`), ticks every `SIMULATOR_INTERVAL_MS` (default `3000ms`), prevents overlapping executions, handles transient DB failures safely, and stops cleanly on shutdown.
+  - **Single-instance scaling limitation:** Scheduler leadership is single-instance only. Multi-replica deployments must add distributed leader election (e.g. PostgreSQL session advisory lock) so only one replica emits scheduled deliveries.
+  - **Future prediction boundary (P5):** Future prediction locking must acquire the same `matches` row lock (`FOR UPDATE`) used by `DeliveryProcessorService`. The first delivery of an over (including an illegal delivery) marks the start of that over (`over_number`, `delivery_in_over = 1`) and closes predictions for that over.
 - Authentication & Authorization (Phase P2 — *Implemented*):
   - `users` module with UUID primary key, normalized unique email, `password_hash` (`select: false`), `user_role_enum` (`FAN`, `ADMIN`), timestamps, and explicit `toSafeUser()` serialization.
   - `auth` module using bcrypt (configurable rounds, default 12; rejects >72 UTF-8 byte inputs), HS256 JWT Bearer strategy with explicit algorithm verification and ≥32-byte `JWT_SECRET`, `JwtAuthGuard`, `RolesGuard`, `@Roles()`, `@CurrentUser()`, and `@Public()`.

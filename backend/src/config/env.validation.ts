@@ -142,6 +142,35 @@ export class EnvironmentVariables {
   @IsString()
   ADMIN_PASSWORD?: string;
 
+  // Phase P3: Automatic Cricket Simulator
+  @Transform(({ value }: { value: unknown }) => {
+    if (value === undefined || value === '') return undefined;
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'string') return value.toLowerCase() === 'true' || value === '1';
+    return false;
+  })
+  @IsOptional()
+  @IsBoolean()
+  SIMULATOR_ENABLED?: boolean;
+
+  @Transform(({ value }: { value: unknown }) => {
+    if (value === undefined || value === '') return undefined;
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'string') return value.toLowerCase() === 'true' || value === '1';
+    return false;
+  })
+  @IsOptional()
+  @IsBoolean()
+  DEMO_INIT_ENABLED?: boolean;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 3000 : Number(value),
+  )
+  @IsInt()
+  @Min(100)
+  @Max(60000)
+  SIMULATOR_INTERVAL_MS: number = 3000;
+
   // Optional until Phase P5 (Gemini AI Integration)
   @IsOptional()
   @IsString()
@@ -159,6 +188,8 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
     'DATABASE_URL',
     'DATABASE_URL_TEST',
     'TRUST_PROXY',
+    'SIMULATOR_ENABLED',
+    'DEMO_INIT_ENABLED',
     'ADMIN_NAME',
     'ADMIN_EMAIL',
     'ADMIN_PASSWORD',
