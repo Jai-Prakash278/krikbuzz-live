@@ -4,9 +4,9 @@
 
 A real-time, mobile-first cricket match centre with AI-powered commentary, grounded Q&A, over-based predictions, and live fan chat — built as a zero-cost, open-source modular monolith.
 
-> **Current Phase:** **P4 — Native WebSocket Broadcasting & Ordered Reconnect Replay**  
-> Implemented: pnpm workspace, PostgreSQL 17 Docker Compose, NestJS backend (health, auth/RBAC/admin seed, match engine, persistent ball history, 2.5s automatic simulator for `demo`, native `ws` WebSocket server at `/ws` with race-safe replay handoff), reusable frontend WebSocket client & `useMatchSocket` hook, 50-client load-test script, and automated tests.  
-> Planned: Predictions & Leaderboard (P5), Fan Chat (P6), Gemini AI Integration (P7), and full frontend match centre UI.
+> **Current Phase:** **P5 — Predictions, Automatic Settlement & Live Leaderboard**  
+> Implemented: pnpm workspace, PostgreSQL 17 Docker Compose, NestJS backend (health, auth/RBAC/admin seed, match engine, persistent ball history, 2.5s simulator for `demo`, native `ws` WebSocket server at `/ws` with race-safe replay, over predictions with `FOR UPDATE` locking, automatic settlement, SQL-aggregated leaderboard & live WS updates), reusable frontend WS/prediction types & hook, 50-client load-test script, and automated tests.  
+> Planned: Fan Chat (P6), Gemini AI Integration (P7), and full frontend match centre UI.
 
 ## Repository Structure
 
@@ -24,6 +24,7 @@ krikbuzz-live/
 │   │   │   ├── auth/        # Signup, login, /me, JWT strategy, guards, decorators
 │   │   │   ├── health/      # GET /api/health module
 │   │   │   ├── matches/     # Entities, demo init, event bus, GET /matches & /balls
+│   │   │   ├── predictions/ # Over predictions, eligibility, settlement, leaderboard
 │   │   │   ├── realtime/    # Native ws /ws server, replay handoff, heartbeat
 │   │   │   ├── simulator/   # Pure cricket engine, tx processor, 2.5s scheduler, POST /simulate
 │   │   │   └── users/       # User entity, UserRole enum, UsersService, SafeUserDto

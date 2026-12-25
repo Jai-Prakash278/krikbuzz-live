@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { BallDto, SimulateDeliveryResponseDto } from '../matches/dto/ball-response.dto';
 import { MatchSummaryDto } from '../matches/dto/match-response.dto';
@@ -12,9 +12,16 @@ import {
   InningsStatus,
   MatchStatus,
 } from '../matches/enums/match.enums';
-import { BallEventBusService } from '../matches/events/ball-event-bus.service';
 import { BallCommittedEvent } from '../matches/events/ball-committed.event';
+import { BallEventBusService } from '../matches/events/ball-event-bus.service';
 import { buildMatchSummaryDto, toBallDto } from '../matches/matches.service';
+import { LeaderboardService } from '../predictions/leaderboard.service';
+import { PredictionSettlementService } from '../predictions/prediction-settlement.service';
+import {
+  calculatePredictionWindow,
+  PredictionWindowCalculation,
+} from '../predictions/utils/prediction-eligibility';
+import { RealtimeGatewayService } from '../realtime/services/realtime-gateway.service';
 import { applyDelivery, determineMatchResult } from './engine/cricket-engine';
 import { BALLS_PER_OVER, EngineInningsState } from './engine/cricket.types';
 import { DeliveryOutcomeGenerator } from './engine/delivery-outcome.generator';
@@ -23,17 +30,30 @@ export interface ProcessDeliveryOptions {
   outcomeOverride?: DeliveryOutcome;
 }
 
-export interface CommittedDeliveryInternalResult extends SimulateDeliveryResponseDto {
+interface CommittedDeliveryInternalResult extends SimulateDeliveryResponseDto {
   event: BallCommittedEvent;
+  windowChanged: boolean;
+  windowAfter: PredictionWindowCalculation;
+  cycleStarted: boolean;
+  settledCount: number;
+  settledCycleNumber: number;
 }
 
 @Injectable()
 export class DeliveryProcessorService {
+  private readonly logger = new Logger(DeliveryProcessorService.name);
   private readonly outcomeGenerator: DeliveryOutcomeGenerator;
+  private readonly lastLeaderboardVersionByMatch = new Map<
+    string,
+    { cycleNumber: number; seq: number }
+  >();
 
   constructor(
     private readonly dataSource: DataSource,
     private readonly ballEventBus: BallEventBusService,
+    private readonly predictionSettlement: PredictionSettlementService,
+    private readonly leaderboardService: LeaderboardService,
+    private readonly realtimeGateway: RealtimeGatewayService,
   ) {
     this.outcomeGenerator = new DeliveryOutcomeGenerator();
   }
@@ -42,17 +62,19 @@ export class DeliveryProcessorService {
    * Canonical transactional entry point for advancing a match by one delivery.
    * Shared by both the automatic simulator scheduler and ADMIN manual simulation.
    *
-   * Ordering contract:
-   * - PostgreSQL row lock (`FOR UPDATE` on `matches`) serializes writes and sequence allocation.
-   * - `BallCommittedEvent` is published ONLY after the transaction commits.
-   * - `BallEventBusService` orders publication strictly by ascending `seq` per matchId.
+   * Ordering & atomicity contract:
+   * - PostgreSQL row lock (`FOR UPDATE` on `matches`) serializes deliveries & predictions.
+   * - Ball persistence, innings/match updates, over settlement, and incomplete-over
+   *   cancellation commit together inside one transaction.
+   * - `BallCommittedEvent`, `prediction_window`, and `leaderboard` events are
+   *   emitted strictly AFTER commit succeeds.
    */
   async processNextDelivery(
     matchId: string,
     options: ProcessDeliveryOptions = {},
   ): Promise<SimulateDeliveryResponseDto> {
     const committed = await this.dataSource.transaction(async (manager) => {
-      // 1. Lock the match row first (consistent lock ordering for future P5 prediction locking)
+      // 1. Lock the match row first (shared lock ordering with PredictionsService)
       const lockedMatch = await manager
         .getRepository(Match)
         .createQueryBuilder('match')
@@ -82,9 +104,14 @@ export class DeliveryProcessorService {
         }),
       ]);
 
+      const previousWindowCycle = Number(lockedMatch.currentCycle);
+      const previousMatchStatus = lockedMatch.status;
+      let cycleStarted = false;
+
       // 2. If previous cycle completed, immediately roll over to a new cycle (preserving global lastSeq!)
       if (lockedMatch.status === MatchStatus.COMPLETED) {
         await this.startNextMatchCycle(manager, lockedMatch, teamA, teamB, squadA, squadB);
+        cycleStarted = true;
       }
 
       // 3. Load current persisted innings state
@@ -125,6 +152,26 @@ export class DeliveryProcessorService {
           .groupBy('ball.bowler_id')
           .getRawMany<{ bowlerId: string; legalBalls: string | number }>(),
       ]);
+
+      const windowBefore: PredictionWindowCalculation =
+        cycleStarted || previousMatchStatus === MatchStatus.COMPLETED
+          ? {
+              matchId: lockedMatch.id,
+              cycleNumber: previousWindowCycle,
+              innings: null,
+              over: null,
+              isOpen: false,
+            }
+          : calculatePredictionWindow({
+              matchId: lockedMatch.id,
+              matchStatus: lockedMatch.status,
+              cycleNumber: Number(lockedMatch.currentCycle),
+              maxOvers: Number(lockedMatch.maxOvers),
+              inningsNumber: Number(currentInnings.inningsNumber),
+              inningsStatus: currentInnings.status,
+              legalBalls: Number(currentInnings.legalBalls),
+              deliveriesInCurrentOver,
+            });
 
       const bowlerLegalBalls: Record<string, number> = {};
       for (const row of bowlerStatsRows) {
@@ -208,13 +255,36 @@ export class DeliveryProcessorService {
       }
       await inningsRepo.save(currentInnings);
 
-      // 8. Handle innings / match completion transitions
+      // 8. Transactional prediction settlement & incomplete-over cancellation
+      // Must settle a completed over BEFORE cancelling remaining pending predictions.
+      let settledCount = 0;
+      const settledCycleNumber = Number(lockedMatch.currentCycle);
+
+      if (result.overCompleted) {
+        const settlement = await this.predictionSettlement.settleCompletedOver(manager, {
+          matchId: lockedMatch.id,
+          cycleNumber: settledCycleNumber,
+          inningsNumber: Number(currentInnings.inningsNumber),
+          overNumber: result.ball.overNumber,
+        });
+        settledCount = settlement.settledCount;
+      }
+
+      if (result.inningsCompleted) {
+        await this.predictionSettlement.cancelPendingForCompletedInnings(
+          manager,
+          lockedMatch.id,
+          settledCycleNumber,
+          Number(currentInnings.inningsNumber),
+        );
+      }
+
+      // 9. Handle innings / match completion transitions
       let summaryInnings: Innings = currentInnings;
       let matchCompleted = false;
 
       if (result.inningsCompleted) {
         if (isFirstInnings) {
-          // Initialize second innings immediately with target = firstInnings + 1
           const secondInnings = await this.createInitialInnings(
             manager,
             lockedMatch.id,
@@ -251,6 +321,26 @@ export class DeliveryProcessorService {
       lockedMatch.lastSeq = nextSeq;
       await manager.getRepository(Match).save(lockedMatch);
 
+      // Compute prediction window after this delivery commits
+      const deliveriesInSummaryOver =
+        summaryInnings.id === currentInnings.id ? result.nextState.deliveriesInCurrentOver : 0;
+      const windowAfter = calculatePredictionWindow({
+        matchId: lockedMatch.id,
+        matchStatus: lockedMatch.status,
+        cycleNumber: Number(lockedMatch.currentCycle),
+        maxOvers: Number(lockedMatch.maxOvers),
+        inningsNumber: Number(summaryInnings.inningsNumber),
+        inningsStatus: summaryInnings.status,
+        legalBalls: Number(summaryInnings.legalBalls),
+        deliveriesInCurrentOver: deliveriesInSummaryOver,
+      });
+
+      const windowChanged =
+        windowBefore.cycleNumber !== windowAfter.cycleNumber ||
+        windowBefore.innings !== windowAfter.innings ||
+        windowBefore.over !== windowAfter.over ||
+        windowBefore.isOpen !== windowAfter.isOpen;
+
       const ballDto: BallDto = toBallDto(savedBall);
       const matchDto: MatchSummaryDto = buildMatchSummaryDto(lockedMatch, summaryInnings);
 
@@ -270,16 +360,108 @@ export class DeliveryProcessorService {
         committedAt: new Date().toISOString(),
       };
 
-      return { ball: ballDto, match: matchDto, event } satisfies CommittedDeliveryInternalResult;
+      return {
+        ball: ballDto,
+        match: matchDto,
+        event,
+        windowChanged,
+        windowAfter,
+        cycleStarted,
+        settledCount,
+        settledCycleNumber,
+      } satisfies CommittedDeliveryInternalResult;
     });
 
-    // 9. Publish internal event strictly AFTER database commit succeeds
+    // 10. Publish committed ball strictly AFTER commit (never blocked by leaderboard SQL)
     this.ballEventBus.publish(committed.event);
+
+    // 11. Emit lightweight prediction-window event when eligibility changed
+    if (committed.windowChanged) {
+      this.realtimeGateway.broadcastMatchEvent({
+        type: 'prediction_window',
+        matchId: committed.windowAfter.matchId,
+        cycleNumber: committed.windowAfter.cycleNumber,
+        innings: committed.windowAfter.innings,
+        over: committed.windowAfter.over,
+        isOpen: committed.windowAfter.isOpen,
+      });
+    }
+
+    // 12. Emit fresh empty leaderboard on new cycle rollover
+    if (committed.cycleStarted) {
+      this.recordAndBroadcastLeaderboard(
+        committed.ball.matchId,
+        committed.settledCycleNumber,
+        committed.ball.seq,
+        [],
+      );
+    }
+
+    // 13. Asynchronously broadcast updated leaderboard after settlement (non-blocking)
+    if (committed.settledCount > 0) {
+      void this.publishLeaderboardAfterSettlement(
+        committed.ball.matchId,
+        committed.settledCycleNumber,
+        committed.ball.seq,
+      );
+    }
 
     return {
       ball: committed.ball,
       match: committed.match,
     };
+  }
+
+  private async publishLeaderboardAfterSettlement(
+    matchId: string,
+    cycleNumber: number,
+    seq: number,
+  ): Promise<void> {
+    try {
+      const snapshot = await this.leaderboardService.queryCycleLeaderboard(
+        matchId,
+        cycleNumber,
+      );
+      this.recordAndBroadcastLeaderboard(
+        matchId,
+        cycleNumber,
+        seq,
+        snapshot.leaderboard,
+      );
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Failed broadcasting leaderboard for match=${matchId} cycle=${cycleNumber}: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    }
+  }
+
+  private recordAndBroadcastLeaderboard(
+    matchId: string,
+    cycleNumber: number,
+    seq: number,
+    leaderboard: Awaited<
+      ReturnType<LeaderboardService['queryCycleLeaderboard']>
+    >['leaderboard'],
+  ): void {
+    const prev = this.lastLeaderboardVersionByMatch.get(matchId);
+    // Prevent stale async snapshots from overwriting newer cycle or newer sequence state
+    if (
+      prev &&
+      (cycleNumber < prev.cycleNumber ||
+        (cycleNumber === prev.cycleNumber && seq <= prev.seq))
+    ) {
+      return;
+    }
+
+    this.lastLeaderboardVersionByMatch.set(matchId, { cycleNumber, seq });
+    this.realtimeGateway.broadcastMatchEvent({
+      type: 'leaderboard',
+      matchId,
+      cycleNumber,
+      leaderboard,
+    });
   }
 
   private async startNextMatchCycle(
@@ -296,7 +478,6 @@ export class DeliveryProcessorService {
     match.status = MatchStatus.LIVE;
     match.winnerTeamId = null;
     match.resultSummary = null;
-    // Deliberately DO NOT reset match.lastSeq so sequence numbers stay strictly increasing across cycles!
     await manager.getRepository(Match).save(match);
 
     return this.createInitialInnings(

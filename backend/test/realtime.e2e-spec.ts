@@ -30,7 +30,12 @@ function connectWs(url: string, options?: { origin?: string }): Promise<WsClient
 
     ws.on('message', (raw: Buffer | string) => {
       const text = typeof raw === 'string' ? raw : raw.toString('utf8');
-      const parsed = JSON.parse(text) as BallWsEvent;
+      const parsed = JSON.parse(text) as BallWsEvent & { type: string };
+      // Only track ball events in ball replay assertions (non-ball events like
+      // prediction_window and leaderboard do not carry a ball seq cursor)
+      if (parsed.type !== 'ball') {
+        return;
+      }
       events.push(parsed);
       for (let i = waiters.length - 1; i >= 0; i -= 1) {
         if (events.length >= waiters[i].count) {

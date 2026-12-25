@@ -3,7 +3,7 @@
 Base URL (local development): `http://localhost:3000/api`
 Interactive OpenAPI / Swagger UI: `http://localhost:3000/api/docs`
 
-> **Phase P4 Status:** Health, authentication, matches, ball history replay, admin simulation, and **native WebSocket broadcasting + ordered reconnect replay (`/ws`)** are **implemented**. Predictions, leaderboard, fan chat, and Gemini AI Q&A are **planned** for subsequent phases.
+> **Phase P5 Status:** Health, authentication, matches, ball history replay, admin simulation, native WebSocket broadcasting (`/ws`), **over predictions, automatic settlement, and live leaderboard** are **implemented**. Fan chat and Gemini AI Q&A are **planned** for subsequent phases.
 
 ## Endpoint Summary
 
@@ -18,8 +18,10 @@ Interactive OpenAPI / Swagger UI: `http://localhost:3000/api/docs`
 | `GET` | `/api/matches/:id/balls?since=<seq>` | Public | **Implemented (P3)** |
 | `POST` | `/api/matches/:id/simulate` | Bearer (`ADMIN` only) | **Implemented (P3)** |
 | `WS` | `/ws?matchId=<id>&since=<seq>` | Public (native RFC 6455) | **Implemented (P4)** |
-| `POST` | `/api/matches/:id/predictions` | Bearer (`FAN` only) | Planned (P5) |
-| `GET` | `/api/matches/:id/leaderboard` | Public | Planned (P5) |
+| `POST` | `/api/matches/:id/predictions` | Bearer (`FAN` only) | **Implemented (P5)** |
+| `GET` | `/api/matches/:id/predictions/window` | Public | **Implemented (P5 — supporting)** |
+| `GET` | `/api/matches/:id/predictions/me` | Bearer (authenticated) | **Implemented (P5 — supporting)** |
+| `GET` | `/api/matches/:id/leaderboard` | Public | **Implemented (P5)** |
 | `POST` | `/api/matches/:id/chat` | Bearer (authenticated) | Planned (P6) |
 | `POST` | `/api/matches/:id/ask` | Bearer (authenticated) | Planned (P7) |
 
@@ -184,10 +186,27 @@ Attached directly to the NestJS HTTP server on the same port (no `/api` prefix).
 - Replays every persisted delivery with `seq > since` in ascending order before transitioning atomically to live broadcasts.
 - Does not accept client-to-server commands or ball events (closed with `1008`).
 
+### `POST /api/matches/:id/predictions` *(Implemented — `FAN` only)*
+Submit a runs-per-over prediction for the next eligible **zero-based** over (`0` = 1st over, `19` = 20th over). Frontend displays `over + 1`.
+- Request: `{ "innings": 1, "over": 7, "bucket": "6-10" }` (optional `cycleNumber` guards against stale submissions across match restarts; defaults to current cycle when omitted).
+- Predictions are **immutable** (no edit/delete endpoints). One prediction per user per `(match, cycle, innings, over)`.
+- Locks immediately when the first delivery of the target over commits (including wides/no-balls), serialized by the same `matches` row `FOR UPDATE` lock as delivery processing.
+- Response `201 Created`: `{ id, matchId, cycleNumber, innings, over, bucket, status, actualRuns, actualBucket, points, settledAt, createdAt }`.
+- Errors: `400` invalid DTO/bucket, `401` guest, `403` ADMIN, `404` unknown match, `409` duplicate / closed window / stale cycle / ineligible over.
+
+### `GET /api/matches/:id/predictions/window` *(Supporting — Public)*
+Returns authoritative eligibility: `{ matchId, cycleNumber, innings, over, isOpen, allowedBuckets }`.
+
+### `GET /api/matches/:id/predictions/me?cycleNumber=<n>` *(Supporting — Bearer)*
+Returns only the authenticated user's predictions for the current (or specified) cycle.
+
+### `GET /api/matches/:id/leaderboard?cycleNumber=<n>` *(Implemented — Public)*
+SQL-aggregated cycle leaderboard (`SUM` + conditional counts over `SETTLED` predictions only; `CANCELLED` and `PENDING` excluded from points). Never exposes email or `passwordHash`.
+- Tie-breaking: `points DESC, correctPredictions DESC, name ASC, userId ASC`.
+- Real-time WS events (`leaderboard`, `prediction_window`) do **not** advance the ball `seq` cursor and are not replayed on reconnect — clients refetch REST state on reconnect.
+
 ---
 
 ## Planned Endpoints (Not Implemented Yet)
-- `POST /api/matches/:id/predictions` (`FAN` only) — `{ innings, over, bucket: "0-5" | "6-10" | "11+" }`.
-- `GET /api/matches/:id/leaderboard` (Public) — Ranked prediction leaderboard.
 - `POST /api/matches/:id/chat` (Authenticated) — `{ text }`; abusive messages return HTTP `422`.
 - `POST /api/matches/:id/ask` (Authenticated) — `{ question }`; returns `{ answer: "..." }`.

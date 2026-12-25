@@ -17,7 +17,7 @@ import { BallEventBusService } from '../../matches/events/ball-event-bus.service
 import { MatchesService } from '../../matches/matches.service';
 import {
   BallWsEvent,
-  NonBallWsEvent,
+  OutgoingNonBallWsEvent,
   serializeBallEvent,
 } from '../types/realtime-events';
 import { validateWsUpgradeRequest } from '../utils/ws-upgrade-validator';
@@ -123,7 +123,7 @@ export class RealtimeGatewayService
    * leaderboard, prediction_settled, innings_summary).
    * Does NOT advance any connection's ball `lastSentSeq` cursor.
    */
-  broadcastMatchEvent<TPayload>(event: NonBallWsEvent<TPayload>): void {
+  broadcastMatchEvent(event: OutgoingNonBallWsEvent): void {
     const room = this.registry.getRoom(event.matchId);
     if (!room || room.size === 0) {
       return;

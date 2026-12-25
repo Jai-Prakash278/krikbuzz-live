@@ -1,6 +1,6 @@
 # Krikbuzz Live — Architecture Overview
 
-> **Status:** Phases P1–P4 (Foundation, Auth/RBAC, Match Engine & Simulator, and Native WebSocket Broadcasting & Ordered Replay) are implemented. Predictions, leaderboard, fan chat, Gemini AI integration, and full frontend match centre UI are **planned** for subsequent phases.
+> **Status:** Phases P1–P5 (Foundation, Auth/RBAC, Match Engine & Simulator, Native WebSocket Broadcasting & Ordered Replay, and Over Predictions / Settlement / Live Leaderboard) are implemented. Fan chat, Gemini AI integration, and full frontend match centre UI are **planned** for subsequent phases.
 
 ## 1. Architectural Style: Modular Monolith
 
@@ -55,6 +55,12 @@ flowchart LR
   - **Future event extensibility:** `broadcastMatchEvent()` supports `prediction_settled`, `leaderboard`, `chat`, `commentary`, and `innings_summary` without advancing ball `lastSentSeq`.
   - **Frontend infrastructure:** `websocketClient.ts` + `useMatchSocket.ts` manage native WebSocket lifecycle, strict JSON validation, duplicate suppression, gap detection, bounded exponential backoff with jitter, StrictMode/unmount cleanup, and stale-callback rejection via generation tokens.
   - **Multi-instance scaling (Future):** Current implementation runs single-instance in-memory rooms and event bus. Horizontal scaling across replicas will require Redis Pub/Sub plus distributed scheduler leader election.
+- Over Predictions, Settlement & Leaderboard (Phase P5 — *Implemented*):
+  - `predictions` table with `UNIQUE (user_id, match_id, cycle_number, innings_number, over_number)`, check constraints enforcing valid T20 bounds (`0..19`) and strict `PENDING`/`SETTLED`/`CANCELLED` column consistency, plus indexes for settlement, user history, and leaderboard aggregation.
+  - Zero-based `overNumber` in backend APIs (frontend displays `over + 1`). Predictions are immutable; new match cycles allow new predictions and start with empty leaderboards.
+  - **Shared lock ordering:** `PredictionsService.submitPrediction` and `DeliveryProcessorService.processNextDelivery` both lock the `matches` row with `FOR UPDATE`, eliminating prediction-vs-first-ball race conditions.
+  - **Transactional settlement:** `PredictionSettlementService` runs inside `DeliveryProcessorService`'s existing `EntityManager` transaction using set-based SQL `UPDATE`s (≤ 3 updates per completed over, zero N+1). Completed overs settle exact=`10`, adjacent=`3`, non-adjacent=`0` including extras; incomplete/unplayed overs cancel cleanly when an innings finishes early.
+  - **Real-time updates:** `prediction_window` and non-blocking version-guarded `leaderboard` events emit via `broadcastMatchEvent()` strictly after commit and never advance the ball `seq` cursor. Clients refresh authoritative REST state on reconnect.
   - **Single-instance scaling limitation:** Scheduler leadership is single-instance only. Multi-replica deployments must add distributed leader election (e.g. PostgreSQL session advisory lock) so only one replica emits scheduled deliveries.
   - **Future prediction boundary (P5):** Future prediction locking must acquire the same `matches` row lock (`FOR UPDATE`) used by `DeliveryProcessorService`. The first delivery of an over (including an illegal delivery) marks the start of that over (`over_number`, `delivery_in_over = 1`) and closes predictions for that over.
 - Authentication & Authorization (Phase P2 — *Implemented*):

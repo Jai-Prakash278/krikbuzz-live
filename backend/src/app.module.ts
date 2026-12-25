@@ -14,6 +14,7 @@ import { validateEnv } from './config/env.validation';
 import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
 import { MatchesModule } from './modules/matches/matches.module';
+import { PredictionsModule } from './modules/predictions/predictions.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
 import { SimulatorModule } from './modules/simulator/simulator.module';
 import { UsersModule } from './modules/users/users.module';
@@ -63,8 +64,9 @@ import { UsersModule } from './modules/users/users.module';
     UsersModule,
     AuthModule,
     MatchesModule,
-    SimulatorModule,
+    PredictionsModule,
     RealtimeModule,
+    SimulatorModule,
   ],
   providers: [
     {

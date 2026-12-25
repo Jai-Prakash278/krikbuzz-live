@@ -10,6 +10,10 @@ import {
   type BallWsEvent,
   type ConnectionStatus,
   isBallWsEvent,
+  isLeaderboardWsEvent,
+  isPredictionWindowWsEvent,
+  type LeaderboardWsEvent,
+  type PredictionWindowWsEvent,
 } from '../types/realtime';
 
 export interface UseMatchSocketOptions {
@@ -23,6 +27,13 @@ export interface UseMatchSocketOptions {
    * Return `false` to reject advancing the replay cursor (e.g. if state update failed).
    */
   onBall?: (event: BallWsEvent) => boolean | void;
+  onLeaderboard?: (event: LeaderboardWsEvent) => void;
+  onPredictionWindow?: (event: PredictionWindowWsEvent) => void;
+  /**
+   * Fired after a reconnect succeeds so callers can refetch authoritative
+   * non-ball REST state (leaderboard, prediction window).
+   */
+  onReconnect?: () => void;
   onGap?: (expectedSeq: number, receivedSeq: number) => void;
   createSocket?: WebSocketFactory;
   randomFn?: () => number;
@@ -41,6 +52,9 @@ export function useMatchSocket({
   baseUrl = env.wsUrl,
   enabled = true,
   onBall,
+  onLeaderboard,
+  onPredictionWindow,
+  onReconnect,
   onGap,
   createSocket = defaultWebSocketFactory,
   randomFn,
@@ -51,11 +65,17 @@ export function useMatchSocket({
   const [reconnectAttempt, setReconnectAttempt] = useState<number>(0);
 
   const onBallRef = useRef(onBall);
+  const onLeaderboardRef = useRef(onLeaderboard);
+  const onPredictionWindowRef = useRef(onPredictionWindow);
+  const onReconnectRef = useRef(onReconnect);
   const onGapRef = useRef(onGap);
   const createSocketRef = useRef(createSocket);
   const randomFnRef = useRef(randomFn);
 
   onBallRef.current = onBall;
+  onLeaderboardRef.current = onLeaderboard;
+  onPredictionWindowRef.current = onPredictionWindow;
+  onReconnectRef.current = onReconnect;
   onGapRef.current = onGap;
   createSocketRef.current = createSocket;
   randomFnRef.current = randomFn;
@@ -73,7 +93,6 @@ export function useMatchSocket({
       return;
     }
 
-    // Reset cursor when subscribing to a matchId (do not persist independently of app state)
     const startSeq = Number.isSafeInteger(initialSince) && initialSince >= 0 ? initialSince : 0;
     lastAppliedSeqRef.current = startSeq;
     setLastSeq(startSeq);
@@ -135,6 +154,9 @@ export function useMatchSocket({
         attempt = 0;
         setReconnectAttempt(0);
         setStatus('connected');
+        if (isReconnect) {
+          onReconnectRef.current?.();
+        }
       };
 
       socket.onmessage = (messageEvent: MessageEvent<unknown>) => {
@@ -148,8 +170,22 @@ export function useMatchSocket({
           return;
         }
 
+        // Non-ball events must NEVER advance lastAppliedSeqRef
+        if (isLeaderboardWsEvent(parsed)) {
+          if (parsed.matchId === matchId) {
+            onLeaderboardRef.current?.(parsed);
+          }
+          return;
+        }
+
+        if (isPredictionWindowWsEvent(parsed)) {
+          if (parsed.matchId === matchId) {
+            onPredictionWindowRef.current?.(parsed);
+          }
+          return;
+        }
+
         if (!isBallWsEvent(parsed)) {
-          // Ignore malformed or future non-ball events without advancing ball seq cursor
           return;
         }
 
@@ -187,7 +223,6 @@ export function useMatchSocket({
 
       socket.onerror = () => {
         if (!isCurrent() || activeSocket !== socket) return;
-        // onclose always follows onerror for native WebSocket
       };
 
       socket.onclose = () => {

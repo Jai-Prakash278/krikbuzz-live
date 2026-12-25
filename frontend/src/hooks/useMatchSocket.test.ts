@@ -219,4 +219,77 @@ describe('useMatchSocket', () => {
     });
     expect(result.current.lastSeq).toBe(0);
   });
+
+  it('handles valid leaderboard/prediction_window events without advancing ball cursor and notifies onReconnect', () => {
+    const sockets: FakeWebSocket[] = [];
+    const leaderboards: number[] = [];
+    const windows: Array<number | null> = [];
+    let reconnectCalls = 0;
+
+    const { result } = renderHook(() =>
+      useMatchSocket({
+        matchId: 'demo',
+        baseUrl: 'ws://localhost:3000/ws',
+        onLeaderboard: (evt) => leaderboards.push(evt.cycleNumber),
+        onPredictionWindow: (evt) => windows.push(evt.over),
+        onReconnect: () => {
+          reconnectCalls += 1;
+        },
+        createSocket: (url) => {
+          const sock = new FakeWebSocket(url);
+          sockets.push(sock);
+          return sock as unknown as WebSocket;
+        },
+        randomFn: () => 0.5,
+      }),
+    );
+
+    act(() => {
+      sockets[0].simulateOpen();
+      sockets[0].simulateMessage({
+        type: 'leaderboard',
+        matchId: 'demo',
+        cycleNumber: 1,
+        leaderboard: [
+          {
+            rank: 1,
+            userId: 'u1',
+            name: 'Alice',
+            points: 10,
+            totalPredictions: 1,
+            correctPredictions: 1,
+            adjacentPredictions: 0,
+            incorrectPredictions: 0,
+          },
+        ],
+      });
+      sockets[0].simulateMessage({
+        type: 'prediction_window',
+        matchId: 'demo',
+        cycleNumber: 1,
+        innings: 1,
+        over: 4,
+        isOpen: true,
+      });
+      // Malformed non-ball event should be ignored safely
+      sockets[0].simulateMessage({ type: 'leaderboard', matchId: 'demo' });
+      sockets[0].simulateMessage({ type: 'prediction_window', matchId: 'demo', cycleNumber: 0 });
+    });
+
+    expect(leaderboards).toStrictEqual([1]);
+    expect(windows).toStrictEqual([4]);
+    expect(result.current.lastSeq).toBe(0);
+
+    // Reconnect triggers onReconnect callback for REST refresh
+    act(() => {
+      sockets[0].simulateClose();
+    });
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    act(() => {
+      sockets[1].simulateOpen();
+    });
+    expect(reconnectCalls).toBe(1);
+  });
 });

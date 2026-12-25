@@ -45,6 +45,7 @@ describe('Matches, Ball History & Simulator (live PostgreSQL E2E)', () => {
 
   async function resetMatchTables(): Promise<void> {
     await assertTestDatabase();
+    await dataSource.query('DELETE FROM "predictions"');
     await dataSource.query('DELETE FROM "balls"');
     await dataSource.query('DELETE FROM "innings"');
     await dataSource.query('DELETE FROM "matches"');
