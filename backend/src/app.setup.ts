@@ -23,7 +23,8 @@ export function configureApp(app: INestApplication): void {
         callback(null, true);
         return;
       }
-      callback(new Error(`Origin ${origin} is not allowed by CORS policy`), false);
+      // Omit CORS headers without throwing a 500 stack trace
+      callback(null, false);
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],

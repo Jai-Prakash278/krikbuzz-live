@@ -19,5 +19,3 @@ export const AppDataSource = new DataSource({
   migrations: [path.join(__dirname, 'migrations/*{.ts,.js}')],
   migrationsTableName: 'typeorm_migrations',
 });
-
-export default AppDataSource;
