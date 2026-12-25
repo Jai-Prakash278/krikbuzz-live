@@ -57,6 +57,7 @@ describe('Predictions, Settlement & Leaderboard (live PostgreSQL E2E)', () => {
     if (dbCheck[0]?.db !== 'krikbuzz_live_test') {
       throw new Error(`Safety abort: expected krikbuzz_live_test, got ${dbCheck[0]?.db}`);
     }
+    await dataSource.query('DELETE FROM "chat_messages"');
     await dataSource.query('DELETE FROM "predictions"');
     await dataSource.query('DELETE FROM "balls"');
     await dataSource.query('DELETE FROM "innings"');

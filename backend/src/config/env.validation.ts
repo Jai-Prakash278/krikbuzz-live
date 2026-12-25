@@ -212,7 +212,7 @@ export class EnvironmentVariables {
   @Max(1000)
   WS_REPLAY_BATCH_SIZE: number = 200;
 
-  // Optional until Phase P5 (Gemini AI Integration)
+  // Phase P6: Gemini AI Integration (optional so non-AI features start without a key)
   @IsOptional()
   @IsString()
   GEMINI_API_KEY?: string;
@@ -220,6 +220,22 @@ export class EnvironmentVariables {
   @IsOptional()
   @IsString()
   GEMINI_MODEL?: string;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 8000 : Number(value),
+  )
+  @IsInt()
+  @Min(500)
+  @Max(30000)
+  GEMINI_REQUEST_TIMEOUT_MS: number = 8000;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 10 : Number(value),
+  )
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  GEMINI_MAX_CONCURRENT_REQUESTS: number = 10;
 }
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {

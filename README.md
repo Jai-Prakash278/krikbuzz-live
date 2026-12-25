@@ -4,9 +4,9 @@
 
 A real-time, mobile-first cricket match centre with AI-powered commentary, grounded Q&A, over-based predictions, and live fan chat — built as a zero-cost, open-source modular monolith.
 
-> **Current Phase:** **P5 — Predictions, Automatic Settlement & Live Leaderboard**  
-> Implemented: pnpm workspace, PostgreSQL 17 Docker Compose, NestJS backend (health, auth/RBAC/admin seed, match engine, persistent ball history, 2.5s simulator for `demo`, native `ws` WebSocket server at `/ws` with race-safe replay, over predictions with `FOR UPDATE` locking, automatic settlement, SQL-aggregated leaderboard & live WS updates), reusable frontend WS/prediction types & hook, 50-client load-test script, and automated tests.  
-> Planned: Fan Chat (P6), Gemini AI Integration (P7), and full frontend match centre UI.
+> **Current Phase:** **P6 — Persistent Fan Chat & Gemini AI Moderation**  
+> Implemented: pnpm workspace, PostgreSQL 17 Docker Compose, NestJS backend (health, auth/RBAC/admin seed, match engine, persistent ball history, 2.5s simulator for `demo`, native `ws` WebSocket server at `/ws` with race-safe replay, over predictions/settlement/leaderboard, reusable `@google/genai` AI module + moderation service, persistent fan chat with 5/10s/user sliding-window limit & `chat` WS events), reusable frontend WS/prediction/chat infrastructure, 50-client load-test script, and automated tests.  
+> Planned: AI Commentary, Ask the Match Q&A & Innings Summaries (P7), and full frontend match centre UI.
 
 ## Repository Structure
 
@@ -21,7 +21,9 @@ krikbuzz-live/
 │   │   │   ├── seeds/       # Idempotent admin seed CLI
 │   │   │   └── data-source.ts
 │   │   ├── modules/
+│   │   │   ├── ai/          # Reusable @google/genai provider & moderation service
 │   │   │   ├── auth/        # Signup, login, /me, JWT strategy, guards, decorators
+│   │   │   ├── chat/        # Fan chat, rolling rate limiter, cursor history
 │   │   │   ├── health/      # GET /api/health module
 │   │   │   ├── matches/     # Entities, demo init, event bus, GET /matches & /balls
 │   │   │   ├── predictions/ # Over predictions, eligibility, settlement, leaderboard

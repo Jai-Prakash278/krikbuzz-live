@@ -1,4 +1,5 @@
 import { BallDto } from '../../matches/dto/ball-response.dto';
+import { ChatMessageResponseDto } from '../../chat/dto/chat-response.dto';
 import { LeaderboardEntryDto } from '../../predictions/dto/leaderboard-response.dto';
 
 export interface BallWsEvent extends BallDto {
@@ -29,6 +30,12 @@ export interface PredictionWindowWsEvent {
   isOpen: boolean;
 }
 
+export interface ChatWsEvent {
+  type: 'chat';
+  matchId: string;
+  message: ChatMessageResponseDto;
+}
+
 export interface NonBallWsEvent<TPayload = unknown> {
   type: NonBallWsEventType;
   matchId: string;
@@ -39,6 +46,7 @@ export interface NonBallWsEvent<TPayload = unknown> {
 export type OutgoingNonBallWsEvent =
   | LeaderboardWsEvent
   | PredictionWindowWsEvent
+  | ChatWsEvent
   | NonBallWsEvent;
 
 export function serializeBallEvent(ball: BallDto): BallWsEvent {

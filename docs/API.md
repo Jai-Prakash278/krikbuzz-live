@@ -3,7 +3,7 @@
 Base URL (local development): `http://localhost:3000/api`
 Interactive OpenAPI / Swagger UI: `http://localhost:3000/api/docs`
 
-> **Phase P5 Status:** Health, authentication, matches, ball history replay, admin simulation, native WebSocket broadcasting (`/ws`), **over predictions, automatic settlement, and live leaderboard** are **implemented**. Fan chat and Gemini AI Q&A are **planned** for subsequent phases.
+> **Phase P6 Status:** Health, authentication, matches, ball history replay, admin simulation, native WebSocket broadcasting (`/ws`), over predictions/settlement/leaderboard, **persistent fan chat, and Gemini AI moderation infrastructure** are **implemented**. AI commentary, Ask the Match Q&A, and innings summaries are **planned** for Phase P7.
 
 ## Endpoint Summary
 
@@ -22,7 +22,8 @@ Interactive OpenAPI / Swagger UI: `http://localhost:3000/api/docs`
 | `GET` | `/api/matches/:id/predictions/window` | Public | **Implemented (P5 — supporting)** |
 | `GET` | `/api/matches/:id/predictions/me` | Bearer (authenticated) | **Implemented (P5 — supporting)** |
 | `GET` | `/api/matches/:id/leaderboard` | Public | **Implemented (P5)** |
-| `POST` | `/api/matches/:id/chat` | Bearer (authenticated) | Planned (P6) |
+| `POST` | `/api/matches/:id/chat` | Bearer (`FAN` / `ADMIN`, 5/10s/user) | **Implemented (P6)** |
+| `GET` | `/api/matches/:id/chat` | Public | **Implemented (P6 — supporting)** |
 | `POST` | `/api/matches/:id/ask` | Bearer (authenticated) | Planned (P7) |
 
 ---
@@ -204,6 +205,16 @@ Returns only the authenticated user's predictions for the current (or specified)
 SQL-aggregated cycle leaderboard (`SUM` + conditional counts over `SETTLED` predictions only; `CANCELLED` and `PENDING` excluded from points). Never exposes email or `passwordHash`.
 - Tie-breaking: `points DESC, correctPredictions DESC, name ASC, userId ASC`.
 - Real-time WS events (`leaderboard`, `prediction_window`) do **not** advance the ball `seq` cursor and are not replayed on reconnect — clients refetch REST state on reconnect.
+
+### `POST /api/matches/:id/chat` *(Implemented — Bearer `FAN` / `ADMIN`)*
+Submits a fan chat message for AI moderation (Google Gemini free tier, `@google/genai`). Maximum **5 submission attempts per authenticated user per rolling 10-second window** (across all matches).
+- Request: `{ "text": "What a brilliant six!" }` (trimmed, non-empty, max 500 chars).
+- Response `201 Created`: `{ id, matchId, cycleNumber, user: { id, name }, text, createdAt }` (broadcast via WS `type: "chat"` only after commit).
+- Errors: `400` invalid DTO, `401` guest, `404` unknown match, `422` rejected by AI moderation (never persisted/broadcast), `429` rate limit exceeded (includes `Retry-After`), `503` moderation temporarily unavailable (missing key, timeout, quota, malformed output — fail-closed, never silently approved).
+
+### `GET /api/matches/:id/chat?limit=<1..100>&cursor=<opaque>` *(Supporting — Public)*
+Returns recent approved messages ordered newest-first (`created_at DESC, id DESC`) with composite cursor pagination (`nextCursor`). Default `limit` is `50`, max `100`. Never exposes emails or `passwordHash`. Messages persist across match cycles.
+- WS `chat` events are ephemeral notifications and never advance the ball replay cursor; clients refresh recent history on reconnect and deduplicate by message `id`.
 
 ---
 

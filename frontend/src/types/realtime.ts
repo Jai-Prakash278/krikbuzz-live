@@ -1,3 +1,4 @@
+import type { ChatMessage } from './chat';
 import type { LeaderboardEntry } from './predictions';
 
 export type ConnectionStatus =
@@ -57,6 +58,12 @@ export interface PredictionWindowWsEvent {
   innings: number | null;
   over: number | null;
   isOpen: boolean;
+}
+
+export interface ChatWsEvent {
+  type: 'chat';
+  matchId: string;
+  message: ChatMessage;
 }
 
 const VALID_OUTCOMES = new Set<string>([
@@ -164,5 +171,37 @@ export function isPredictionWindowWsEvent(
     validInnings &&
     validOver &&
     typeof obj.isOpen === 'boolean'
+  );
+}
+
+export function isChatWsEvent(value: unknown): value is ChatWsEvent {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const obj = value as Record<string, unknown>;
+  if (obj.type !== 'chat' || typeof obj.matchId !== 'string') {
+    return false;
+  }
+  if (typeof obj.message !== 'object' || obj.message === null) {
+    return false;
+  }
+  const msg = obj.message as Record<string, unknown>;
+  if (typeof msg.user !== 'object' || msg.user === null) {
+    return false;
+  }
+  const user = msg.user as Record<string, unknown>;
+
+  return (
+    typeof msg.id === 'string' &&
+    typeof msg.matchId === 'string' &&
+    msg.matchId === obj.matchId &&
+    typeof msg.cycleNumber === 'number' &&
+    Number.isSafeInteger(msg.cycleNumber) &&
+    msg.cycleNumber >= 1 &&
+    typeof user.id === 'string' &&
+    typeof user.name === 'string' &&
+    typeof msg.text === 'string' &&
+    msg.text.trim().length > 0 &&
+    typeof msg.createdAt === 'string'
   );
 }

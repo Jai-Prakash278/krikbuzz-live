@@ -1,6 +1,6 @@
 # Krikbuzz Live — Architecture Overview
 
-> **Status:** Phases P1–P5 (Foundation, Auth/RBAC, Match Engine & Simulator, Native WebSocket Broadcasting & Ordered Replay, and Over Predictions / Settlement / Live Leaderboard) are implemented. Fan chat, Gemini AI integration, and full frontend match centre UI are **planned** for subsequent phases.
+> **Status:** Phases P1–P6 (Foundation, Auth/RBAC, Match Engine & Simulator, Native WebSocket Broadcasting & Ordered Replay, Over Predictions / Settlement / Live Leaderboard, and Persistent Fan Chat + Reusable Gemini AI Moderation Infrastructure) are implemented. AI commentary, Ask the Match Q&A, innings summaries, and full frontend match centre UI are **planned** for subsequent phases.
 
 ## 1. Architectural Style: Modular Monolith
 
@@ -61,6 +61,13 @@ flowchart LR
   - **Shared lock ordering:** `PredictionsService.submitPrediction` and `DeliveryProcessorService.processNextDelivery` both lock the `matches` row with `FOR UPDATE`, eliminating prediction-vs-first-ball race conditions.
   - **Transactional settlement:** `PredictionSettlementService` runs inside `DeliveryProcessorService`'s existing `EntityManager` transaction using set-based SQL `UPDATE`s (≤ 3 updates per completed over, zero N+1). Completed overs settle exact=`10`, adjacent=`3`, non-adjacent=`0` including extras; incomplete/unplayed overs cancel cleanly when an innings finishes early.
   - **Real-time updates:** `prediction_window` and non-blocking version-guarded `leaderboard` events emit via `broadcastMatchEvent()` strictly after commit and never advance the ball `seq` cursor. Clients refresh authoritative REST state on reconnect.
+- Reusable AI Provider & Moderated Fan Chat (Phase P6 — *Implemented*):
+  - `ai` module wraps the official `@google/genai` SDK (`GeminiProvider`) with `AbortController` timeout cancellation, bounded concurrency, minimal single retry for transient 5xx/network failures only (never retries auth/quota/timeout), and strict structured JSON validation (`parseModerationResponse`, fail-closed on malformed/contradictory output).
+  - Prompt-injection defense: version-controlled `MODERATION_SYSTEM_INSTRUCTION` is kept strictly separate from untrusted `{ message }` user content. Zero PII/keys sent to Gemini.
+  - `chat` module stores only `APPROVED` messages in `chat_messages` (scoped to continuous public match room with `cycle_number` context and composite cursor index `(match_id, created_at DESC, id DESC)`).
+  - Rolling per-user rate limit (`ChatRateLimitService`: max 5 attempts per 10s per `userId` across all matches) runs **before** calling Gemini; Gemini moderation runs **outside** DB transactions and match-row locks so AI latency never blocks the cricket simulator or ball broadcasts.
+  - **Single-instance limitation:** In-memory chat rate-limit state resets on process restart; horizontal deployments require shared storage (e.g. Redis).
+  - **AI quota / outage policy:** Missing `GEMINI_API_KEY`, timeout, quota exhaustion, auth failure, or malformed output returns HTTP `503` (never silently approves messages) while all non-AI features continue serving normally.
   - **Single-instance scaling limitation:** Scheduler leadership is single-instance only. Multi-replica deployments must add distributed leader election (e.g. PostgreSQL session advisory lock) so only one replica emits scheduled deliveries.
   - **Future prediction boundary (P5):** Future prediction locking must acquire the same `matches` row lock (`FOR UPDATE`) used by `DeliveryProcessorService`. The first delivery of an over (including an illegal delivery) marks the start of that over (`over_number`, `delivery_in_over = 1`) and closes predictions for that over.
 - Authentication & Authorization (Phase P2 — *Implemented*):

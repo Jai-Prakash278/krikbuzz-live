@@ -8,8 +8,10 @@ import {
 } from '../services/websocketClient';
 import {
   type BallWsEvent,
+  type ChatWsEvent,
   type ConnectionStatus,
   isBallWsEvent,
+  isChatWsEvent,
   isLeaderboardWsEvent,
   isPredictionWindowWsEvent,
   type LeaderboardWsEvent,
@@ -29,6 +31,7 @@ export interface UseMatchSocketOptions {
   onBall?: (event: BallWsEvent) => boolean | void;
   onLeaderboard?: (event: LeaderboardWsEvent) => void;
   onPredictionWindow?: (event: PredictionWindowWsEvent) => void;
+  onChat?: (event: ChatWsEvent) => void;
   /**
    * Fired after a reconnect succeeds so callers can refetch authoritative
    * non-ball REST state (leaderboard, prediction window).
@@ -54,6 +57,7 @@ export function useMatchSocket({
   onBall,
   onLeaderboard,
   onPredictionWindow,
+  onChat,
   onReconnect,
   onGap,
   createSocket = defaultWebSocketFactory,
@@ -67,6 +71,7 @@ export function useMatchSocket({
   const onBallRef = useRef(onBall);
   const onLeaderboardRef = useRef(onLeaderboard);
   const onPredictionWindowRef = useRef(onPredictionWindow);
+  const onChatRef = useRef(onChat);
   const onReconnectRef = useRef(onReconnect);
   const onGapRef = useRef(onGap);
   const createSocketRef = useRef(createSocket);
@@ -75,6 +80,7 @@ export function useMatchSocket({
   onBallRef.current = onBall;
   onLeaderboardRef.current = onLeaderboard;
   onPredictionWindowRef.current = onPredictionWindow;
+  onChatRef.current = onChat;
   onReconnectRef.current = onReconnect;
   onGapRef.current = onGap;
   createSocketRef.current = createSocket;
@@ -181,6 +187,13 @@ export function useMatchSocket({
         if (isPredictionWindowWsEvent(parsed)) {
           if (parsed.matchId === matchId) {
             onPredictionWindowRef.current?.(parsed);
+          }
+          return;
+        }
+
+        if (isChatWsEvent(parsed)) {
+          if (parsed.matchId === matchId) {
+            onChatRef.current?.(parsed);
           }
           return;
         }

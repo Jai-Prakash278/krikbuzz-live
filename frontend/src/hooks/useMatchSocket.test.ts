@@ -292,4 +292,57 @@ describe('useMatchSocket', () => {
     });
     expect(reconnectCalls).toBe(1);
   });
+
+  it('handles valid chat events without advancing ball seq cursor and ignores wrong-match or malformed chat events', () => {
+    const sockets: FakeWebSocket[] = [];
+    const receivedChatIds: string[] = [];
+
+    const { result } = renderHook(() =>
+      useMatchSocket({
+        matchId: 'demo',
+        baseUrl: 'ws://localhost:3000/ws',
+        onChat: (evt) => receivedChatIds.push(evt.message.id),
+        createSocket: (url) => {
+          const sock = new FakeWebSocket(url);
+          sockets.push(sock);
+          return sock as unknown as WebSocket;
+        },
+      }),
+    );
+
+    act(() => {
+      sockets[0].simulateOpen();
+      // Valid chat event
+      sockets[0].simulateMessage({
+        type: 'chat',
+        matchId: 'demo',
+        message: {
+          id: 'm1',
+          matchId: 'demo',
+          cycleNumber: 1,
+          user: { id: 'u1', name: 'Alice' },
+          text: 'What a six!',
+          createdAt: '2026-12-25T12:00:00.000Z',
+        },
+      });
+      // Wrong match ignored
+      sockets[0].simulateMessage({
+        type: 'chat',
+        matchId: 'other',
+        message: {
+          id: 'm2',
+          matchId: 'other',
+          cycleNumber: 1,
+          user: { id: 'u1', name: 'Alice' },
+          text: 'Wrong room',
+          createdAt: '2026-12-25T12:00:01.000Z',
+        },
+      });
+      // Malformed ignored
+      sockets[0].simulateMessage({ type: 'chat', matchId: 'demo', message: { text: '' } });
+    });
+
+    expect(receivedChatIds).toStrictEqual(['m1']);
+    expect(result.current.lastSeq).toBe(0);
+  });
 });
