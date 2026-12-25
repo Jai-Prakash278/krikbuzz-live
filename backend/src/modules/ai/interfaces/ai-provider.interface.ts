@@ -34,6 +34,8 @@ export interface GenerateTextResponse {
   provider: string;
   model: string;
   durationMs: number;
+  /** True only when the provider unambiguously blocked input/output for safety. */
+  blockedBySafety?: boolean;
 }
 
 export interface AiProvider {

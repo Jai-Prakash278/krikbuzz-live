@@ -8,11 +8,14 @@ export const MODERATION_CATEGORIES = [
   'THREAT',
   'SEXUAL_CONTENT',
   'SPAM',
+  'PROVIDER_SAFETY_BLOCK',
 ] as const;
 
 export type ModerationCategory = (typeof MODERATION_CATEGORIES)[number];
 
-const CATEGORY_SET = new Set<string>(MODERATION_CATEGORIES);
+const CATEGORY_SET = new Set<string>(
+  MODERATION_CATEGORIES.filter((c) => c !== 'PROVIDER_SAFETY_BLOCK'),
+);
 
 export interface ModerationDecision {
   allowed: boolean;

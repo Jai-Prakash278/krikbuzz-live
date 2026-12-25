@@ -90,4 +90,23 @@ describe('ModerationService', () => {
     const badService = new ModerationService(badProvider);
     await expect(badService.moderateMessage('hello')).rejects.toThrow(/valid JSON/);
   });
+
+  it('rejects messages unambiguously blocked by provider safety filters', async () => {
+    const safetyProvider: AiProvider = {
+      providerName: 'gemini',
+      isConfigured: () => true,
+      generateText: () =>
+        Promise.resolve({
+          text: '',
+          provider: 'gemini',
+          model: 'gemini-3.5-flash-lite',
+          durationMs: 25,
+          blockedBySafety: true,
+        }),
+    };
+    const service = new ModerationService(safetyProvider);
+    const decision = await service.moderateMessage('blocked content');
+    expect(decision.allowed).toBe(false);
+    expect(decision.category).toBe('PROVIDER_SAFETY_BLOCK');
+  });
 });

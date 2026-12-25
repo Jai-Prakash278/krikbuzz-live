@@ -108,10 +108,18 @@ export class GeminiProvider implements AiProvider {
 
       const response = await Promise.race([apiCall, timeoutPromise]);
       const durationMs = Date.now() - startedAt;
-      const text = response.text ?? '';
+
+      const safetyBlockReasons = new Set<string>(['SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT']);
+      const blockReason = response.promptFeedback?.blockReason;
+      const finishReason = response.candidates?.[0]?.finishReason;
+      const blockedBySafety =
+        (blockReason !== undefined && safetyBlockReasons.has(String(blockReason))) ||
+        (finishReason !== undefined && safetyBlockReasons.has(String(finishReason)));
+
+      const text = blockedBySafety ? '' : (response.text ?? '');
 
       this.logger.debug(
-        `Gemini call succeeded (model=${this.model}, durationMs=${durationMs})`,
+        `Gemini call completed (model=${this.model}, durationMs=${durationMs}, blockedBySafety=${blockedBySafety})`,
       );
 
       return {
@@ -119,6 +127,7 @@ export class GeminiProvider implements AiProvider {
         provider: this.providerName,
         model: this.model,
         durationMs,
+        blockedBySafety,
       };
     } finally {
       if (timeoutHandle) {
@@ -148,6 +157,15 @@ export class GeminiProvider implements AiProvider {
     if (status === 429 || /quota|rate[_ ]?limit|resource_exhausted/i.test(message)) {
       this.logger.warn(`Gemini quota/rate limit hit (model=${this.model}, status=${status ?? 'n/a'})`);
       return new AiProviderError('QUOTA_EXCEEDED', 'AI provider quota exceeded', false);
+    }
+
+    if (status === 404) {
+      this.logger.warn(`Gemini model not found/unavailable (model=${this.model}, status=404)`);
+      return new AiProviderError(
+        'PROVIDER_UNAVAILABLE',
+        'Configured AI model is unavailable',
+        false,
+      );
     }
 
     this.logger.warn(`Gemini provider unavailable (model=${this.model}, status=${status ?? 'n/a'})`);

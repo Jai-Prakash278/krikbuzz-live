@@ -32,6 +32,19 @@ export class ModerationService {
       maxOutputTokens: 64,
     });
 
+    if (response.blockedBySafety) {
+      this.logger.log(
+        `Moderation blocked by provider safety filter (prompt=${MODERATION_PROMPT_VERSION}, provider=${response.provider}, model=${response.model}, durationMs=${response.durationMs}, allowed=false, category=PROVIDER_SAFETY_BLOCK)`,
+      );
+      return {
+        allowed: false,
+        category: 'PROVIDER_SAFETY_BLOCK',
+        provider: response.provider,
+        model: response.model,
+        durationMs: response.durationMs,
+      };
+    }
+
     const parsed = parseModerationResponse(response.text);
 
     // Log only safe operational metadata (never API keys, user PII, or full chat content)

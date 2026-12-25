@@ -13,7 +13,7 @@ export default registerAs('ai', (): AiConfig => {
 
   return {
     geminiApiKey: rawKey && rawKey.length > 0 ? rawKey : undefined,
-    geminiModel: rawModel && rawModel.length > 0 ? rawModel : 'gemini-2.5-flash',
+    geminiModel: rawModel && rawModel.length > 0 ? rawModel : 'gemini-3.5-flash-lite',
     requestTimeoutMs: Number(process.env.GEMINI_REQUEST_TIMEOUT_MS ?? 8000),
     maxConcurrentRequests: Number(process.env.GEMINI_MAX_CONCURRENT_REQUESTS ?? 10),
   };
