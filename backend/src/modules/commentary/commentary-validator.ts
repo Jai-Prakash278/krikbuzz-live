@@ -23,6 +23,38 @@ export interface ValidatedBatchCommentary {
 }
 
 const HTML_TAG_REGEX = /<[^>]*>/;
+const UNGROUNDED_DETAIL_REGEX =
+  /\b(lbw|caught at|caught by|stumped|run out|slip|gully|cover drive|pull shot|sweep shot|yorker|bouncer|googly|doosra|third umpire|drs)\b/i;
+
+function mentionsConflictingOutcome(text: string, fact: CommentaryDeliveryFact): boolean {
+  const lower = text.toLowerCase();
+  if (fact.outcome === DeliveryOutcome.DOT && /\b(four|six|boundary|wide|no-ball|no ball)\b/.test(lower)) {
+    return true;
+  }
+  if (fact.outcome === DeliveryOutcome.SINGLE && /\b(four|six|boundary|wide|no-ball|no ball)\b/.test(lower)) {
+    return true;
+  }
+  if (fact.outcome !== DeliveryOutcome.WIDE && /\bwide\b/.test(lower)) {
+    return true;
+  }
+  if (fact.outcome !== DeliveryOutcome.NO_BALL && /\bno[- ]ball\b/.test(lower)) {
+    return true;
+  }
+  if (fact.outcome !== DeliveryOutcome.SIX && /\b(six runs|hits a six|maximum)\b/.test(lower)) {
+    return true;
+  }
+  if (
+    fact.outcome !== DeliveryOutcome.FOUR &&
+    fact.outcome !== DeliveryOutcome.SIX &&
+    /\b(four runs|hits a four|boundary)\b/.test(lower)
+  ) {
+    return true;
+  }
+  if (fact.outcome === DeliveryOutcome.SIX && /\b(four runs|hits a four)\b/.test(lower)) {
+    return true;
+  }
+  return false;
+}
 
 function mentionsConflictingScore(text: string, scoreAfter: number, wicketsAfter: number): boolean {
   const scoreMatches = text.matchAll(/\b(\d+)\s*[/]\s*(\d+)\b/g);
@@ -90,7 +122,9 @@ export function validateCommentaryBatchResponse(
       cleaned.length === 0 ||
       cleaned.length > MAX_COMMENTARY_LENGTH ||
       HTML_TAG_REGEX.test(cleaned) ||
-      mentionsConflictingScore(cleaned, fact.scoreAfter, fact.wicketsAfter)
+      UNGROUNDED_DETAIL_REGEX.test(cleaned) ||
+      mentionsConflictingScore(cleaned, fact.scoreAfter, fact.wicketsAfter) ||
+      mentionsConflictingOutcome(cleaned, fact)
     ) {
       rejectedSeqs.push(obj.seq);
       continue;

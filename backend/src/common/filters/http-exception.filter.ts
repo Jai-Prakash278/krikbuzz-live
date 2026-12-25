@@ -54,7 +54,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
           `${request.method} ${request.url} -> ${statusCode}`,
           exception.stack,
         );
-        if (isProduction) {
+        if (isProduction && statusCode !== Number(HttpStatus.SERVICE_UNAVAILABLE)) {
           message = 'Internal server error';
         }
       } else {

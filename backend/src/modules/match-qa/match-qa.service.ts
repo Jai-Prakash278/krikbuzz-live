@@ -73,6 +73,28 @@ export function validateGroundedAnswer(
   const allowedNumbers = new Set<string>(['0', '1', '2', '3', '4', '6', '10', '20']);
   collectAllowedNumbers(facts, allowedNumbers);
 
+  // Reject swapped or fabricated X/Y score pairs (e.g. 1/18 instead of 18/1)
+  const validScorePairs = new Set<string>();
+  if (typeof facts.score === 'number' && typeof facts.wickets === 'number') {
+    validScorePairs.add(`${facts.score}/${facts.wickets}`);
+  }
+  const firstInn = facts.firstInnings as { totalRuns?: unknown; wickets?: unknown } | undefined;
+  if (
+    firstInn &&
+    typeof firstInn.totalRuns === 'number' &&
+    typeof firstInn.wickets === 'number'
+  ) {
+    validScorePairs.add(`${firstInn.totalRuns}/${firstInn.wickets}`);
+  }
+  if (validScorePairs.size > 0) {
+    for (const match of cleaned.matchAll(/\b(\d+)\s*\/\s*(\d+)\b/g)) {
+      const pair = `${Number(match[1])}/${Number(match[2])}`;
+      if (!validScorePairs.has(pair)) {
+        return null;
+      }
+    }
+  }
+
   const answerNumbers = cleaned.match(/\d+(?:\.\d+)?/g) ?? [];
   for (const numStr of answerNumbers) {
     const normalized = String(Number(numStr));

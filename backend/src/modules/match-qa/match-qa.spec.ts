@@ -123,6 +123,7 @@ describe('Match Q&A helpers (unit)', () => {
       validateGroundedAnswer('IND are 18/1 after 2.0 overs with a run rate of 9.00.', facts),
     ).toBe('IND are 18/1 after 2.0 overs with a run rate of 9.00.');
     expect(validateGroundedAnswer('IND are 999/1 after 2.0 overs.', facts)).toBeNull();
+    expect(validateGroundedAnswer('IND are 1/18 after 2.0 overs.', facts)).toBeNull();
     expect(validateGroundedAnswer('<b>IND are 18/1</b>', facts)).toBeNull();
   });
 

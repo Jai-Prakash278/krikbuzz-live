@@ -109,5 +109,17 @@ describe('Commentary helpers (unit)', () => {
     );
     expect(xssAndFalseWicket.validBySeq.size).toBe(0);
     expect(xssAndFalseWicket.rejectedSeqs).toEqual([1, 2]);
+
+    const inventedDetailAndWrongOutcome = validateCommentaryBatchResponse(
+      JSON.stringify({
+        commentaries: [
+          { seq: 1, text: 'Aarav Sharma hits a cover drive for four off Mitchell Hale. Score 4/0.' },
+          { seq: 2, text: 'Out lbw off Mitchell Hale! Score 4/1.' },
+        ],
+      }),
+      sampleFacts,
+    );
+    expect(inventedDetailAndWrongOutcome.validBySeq.size).toBe(0);
+    expect(inventedDetailAndWrongOutcome.rejectedSeqs).toEqual([1, 2]);
   });
 });

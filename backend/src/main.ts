@@ -16,8 +16,8 @@ async function bootstrap(): Promise<void> {
   const configService = app.get(ConfigService);
   const { port, nodeEnv } = configService.getOrThrow<AppConfig>('app');
 
-  await app.listen(port);
-  logger.log(`Krikbuzz Live API running on http://localhost:${port}/api (${nodeEnv})`);
+  await app.listen(port, '0.0.0.0');
+  logger.log(`Krikbuzz Live API running on http://0.0.0.0:${port}/api (${nodeEnv})`);
   logger.log(`Swagger documentation available at http://localhost:${port}/api/docs`);
 }
 

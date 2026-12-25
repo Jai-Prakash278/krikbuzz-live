@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { OutcomePill } from '../../components/common/OutcomePill';
 import type { BallRecord } from '../../types/match';
 
@@ -8,6 +9,15 @@ interface RecentDeliveriesProps {
 
 export function RecentDeliveries({ balls, maxItems = 12 }: RecentDeliveriesProps) {
   const recent = balls.slice(-maxItems);
+  const lastSeq = recent[recent.length - 1]?.seq;
+  const stripRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = stripRef.current;
+    if (el) {
+      el.scrollLeft = el.scrollWidth;
+    }
+  }, [recent.length, lastSeq]);
 
   return (
     <section
@@ -30,7 +40,10 @@ export function RecentDeliveries({ balls, maxItems = 12 }: RecentDeliveriesProps
           No deliveries yet in this cycle.
         </p>
       ) : (
-        <div className="kb-scrollbar-none flex items-center gap-1.5 overflow-x-auto py-0.5">
+        <div
+          ref={stripRef}
+          className="kb-scrollbar-none flex items-center gap-1.5 overflow-x-auto py-0.5"
+        >
           {recent.map((ball) => (
             <div key={ball.seq} className="flex flex-col items-center gap-0.5">
               <OutcomePill outcome={ball.outcome} size="sm" />
