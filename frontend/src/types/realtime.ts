@@ -1,4 +1,5 @@
 import type { ChatMessage } from './chat';
+import type { CommentarySource, CommentaryStatus } from './commentary';
 import type { LeaderboardEntry } from './predictions';
 
 export type ConnectionStatus =
@@ -41,6 +42,11 @@ export interface BallWsEvent {
   scoreAfter: number;
   wicketsAfter: number;
   legalBallsAfter: number;
+  commentary?: string;
+  commentarySource?: CommentarySource;
+  commentaryStatus?: CommentaryStatus;
+  commentaryModel?: string | null;
+  commentaryUpdatedAt?: string | null;
   createdAt: string;
 }
 
@@ -64,6 +70,16 @@ export interface ChatWsEvent {
   type: 'chat';
   matchId: string;
   message: ChatMessage;
+}
+
+export interface CommentaryWsEvent {
+  type: 'commentary';
+  matchId: string;
+  cycleNumber: number;
+  seq: number;
+  commentary: string;
+  source: CommentarySource;
+  updatedAt: string;
 }
 
 const VALID_OUTCOMES = new Set<string>([
@@ -203,5 +219,27 @@ export function isChatWsEvent(value: unknown): value is ChatWsEvent {
     typeof msg.text === 'string' &&
     msg.text.trim().length > 0 &&
     typeof msg.createdAt === 'string'
+  );
+}
+
+export function isCommentaryWsEvent(value: unknown): value is CommentaryWsEvent {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const obj = value as Record<string, unknown>;
+  return (
+    obj.type === 'commentary' &&
+    typeof obj.matchId === 'string' &&
+    obj.matchId.length > 0 &&
+    typeof obj.cycleNumber === 'number' &&
+    Number.isSafeInteger(obj.cycleNumber) &&
+    obj.cycleNumber >= 1 &&
+    typeof obj.seq === 'number' &&
+    Number.isSafeInteger(obj.seq) &&
+    obj.seq >= 1 &&
+    typeof obj.commentary === 'string' &&
+    obj.commentary.trim().length > 0 &&
+    (obj.source === 'AI' || obj.source === 'TEMPLATE') &&
+    typeof obj.updatedAt === 'string'
   );
 }

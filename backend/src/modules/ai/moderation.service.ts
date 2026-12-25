@@ -24,6 +24,7 @@ export class ModerationService {
     const untrustedPayload = JSON.stringify({ message: text });
 
     const response = await this.aiProvider.generateText({
+      purpose: 'CHAT_MODERATION',
       systemInstruction: MODERATION_SYSTEM_INSTRUCTION,
       userContent: untrustedPayload,
       responseMimeType: 'application/json',

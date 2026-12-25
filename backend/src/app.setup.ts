@@ -53,9 +53,9 @@ export function configureApp(app: INestApplication): void {
   const swaggerConfig = new DocumentBuilder()
     .setTitle('Krikbuzz Live API')
     .setDescription(
-      'Real-Time Cricket Match Centre with AI — REST API documentation. Phase P6 implements health, auth, matches, ball history, admin simulation, predictions, leaderboard, and moderated fan chat.',
+      'Real-Time Cricket Match Centre with AI — REST API documentation. Phase P7 implements health, auth, matches, ball history, admin simulation, predictions, leaderboard, moderated fan chat, quota-aware AI commentary, and grounded Ask the Match Q&A.',
     )
-    .setVersion('0.6.0')
+    .setVersion('0.7.0')
     .addBearerAuth()
     .build();
 

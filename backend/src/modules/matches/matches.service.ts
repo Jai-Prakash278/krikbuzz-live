@@ -36,6 +36,13 @@ export function toBallDto(ball: Ball): BallDto {
     scoreAfter: Number(ball.scoreAfter),
     wicketsAfter: Number(ball.wicketsAfter),
     legalBallsAfter: Number(ball.legalBallsAfter),
+    commentary: ball.commentary ?? '',
+    commentarySource: ball.commentarySource,
+    commentaryStatus: ball.commentaryStatus,
+    commentaryModel: ball.commentaryModel ?? null,
+    commentaryUpdatedAt: ball.commentaryUpdatedAt
+      ? ball.commentaryUpdatedAt.toISOString()
+      : null,
     createdAt: ball.createdAt.toISOString(),
   };
 }

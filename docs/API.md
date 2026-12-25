@@ -3,7 +3,7 @@
 Base URL (local development): `http://localhost:3000/api`
 Interactive OpenAPI / Swagger UI: `http://localhost:3000/api/docs`
 
-> **Phase P6 Status:** Health, authentication, matches, ball history replay, admin simulation, native WebSocket broadcasting (`/ws`), over predictions/settlement/leaderboard, **persistent fan chat, and Gemini AI moderation infrastructure** are **implemented**. AI commentary, Ask the Match Q&A, and innings summaries are **planned** for Phase P7.
+> **Phase P7 Status:** Health, authentication, matches, ball history replay, admin simulation, native WebSocket broadcasting (`/ws`), over predictions/settlement/leaderboard, persistent fan chat with Gemini AI moderation, **quota-aware batched AI ball-by-ball commentary, and grounded Ask the Match Q&A** are **implemented**. Full frontend match centre UI and optional innings summaries are **planned** for Phase P8.
 
 ## Endpoint Summary
 
@@ -24,7 +24,8 @@ Interactive OpenAPI / Swagger UI: `http://localhost:3000/api/docs`
 | `GET` | `/api/matches/:id/leaderboard` | Public | **Implemented (P5)** |
 | `POST` | `/api/matches/:id/chat` | Bearer (`FAN` / `ADMIN`, 5/10s/user) | **Implemented (P6)** |
 | `GET` | `/api/matches/:id/chat` | Public | **Implemented (P6 — supporting)** |
-| `POST` | `/api/matches/:id/ask` | Bearer (authenticated) | Planned (P7) |
+| `GET` | `/api/matches/:id/commentary?since=&limit=` | Public | **Implemented (P7 — supporting)** |
+| `POST` | `/api/matches/:id/ask` | Bearer (`FAN` / `ADMIN`, 3/60s/user) | **Implemented (P7)** |
 
 ---
 
@@ -126,6 +127,11 @@ Exact assignment replay endpoint. Returns **every** persisted delivery with `seq
       "scoreAfter": 4,
       "wicketsAfter": 0,
       "legalBallsAfter": 1,
+      "commentary": "Aarav Sharma scores four runs off Lachlan Price. Score moves to 4/0.",
+      "commentarySource": "TEMPLATE",
+      "commentaryStatus": "PENDING",
+      "commentaryModel": null,
+      "commentaryUpdatedAt": "2026-12-25T11:20:00.000Z",
       "createdAt": "2026-12-25T11:20:00.000Z"
     }
   ]
@@ -216,8 +222,32 @@ Submits a fan chat message for AI moderation (Google Gemini free tier, `@google/
 Returns recent approved messages ordered newest-first (`created_at DESC, id DESC`) with composite cursor pagination (`nextCursor`). Default `limit` is `50`, max `100`. Never exposes emails or `passwordHash`. Messages persist across match cycles.
 - WS `chat` events are ephemeral notifications and never advance the ball replay cursor; clients refresh recent history on reconnect and deduplicate by message `id`.
 
+### `GET /api/matches/:id/commentary?since=<seq>&limit=<1..100>` *(Supporting — Public)*
+Returns persisted commentary lines ordered by `seq ASC` for reconnect recovery. Each ball immediately receives deterministic `TEMPLATE` commentary on commit (`commentaryStatus: "PENDING"`), and the asynchronous batched Gemini worker updates eligible recent balls to `commentarySource: "AI"` (`commentaryStatus: "GENERATED"`). When quota or Gemini is unavailable, `TEMPLATE` fallback commentary is preserved (`commentaryStatus: "FALLBACK"`).
+- **Note:** Deterministic `TEMPLATE` fallback commentary is **not** LLM-generated and does not satisfy a strict per-ball LLM commentary requirement under free-tier quotas.
+- Real-time WS `type: "commentary"` events (`{ type: "commentary", matchId, cycleNumber, seq, commentary, source, updatedAt }`) never advance the ball `seq` replay cursor.
+
+### `POST /api/matches/:id/ask` *(Implemented — Bearer `FAN` / `ADMIN`)*
+Grounded Q&A over authoritative PostgreSQL match statistics with optional Gemini phrasing (`gemini-3.5-flash-lite`). Maximum **3 questions per authenticated user per rolling 60-second window**.
+- Request: `{ "question": "What is the current score?" }` (trimmed, non-empty, max 500 chars).
+- Response `200 OK`:
+  ```json
+  {
+    "answer": "AUS are 34/0 after 3.3 overs in the second innings.",
+    "matchId": "demo",
+    "cycleNumber": 7,
+    "asOfSeq": 1612,
+    "source": "AI",
+    "supported": true
+  }
+  ```
+- Errors: `400` invalid DTO, `401` guest, `404` unknown match, `429` rate limit exceeded (includes `Retry-After`).
+- Unsupported questions (stadium attendance, weather, umpires, toss, injuries, real-world players) and prompt-injection attempts return HTTP `200` with `supported: false` and `source: "DATABASE"` without consuming Gemini quota.
+- If Gemini is unavailable, over quota, times out, or fails strict numeric grounding validation, the endpoint falls back cleanly to a verified deterministic `DATABASE` answer.
+- Responses are cached in a bounded in-memory snapshot cache (max 200 entries) keyed by `(matchId, cycleNumber, asOfSeq, normalizedQuestion)`.
+
 ---
 
-## Planned Endpoints (Not Implemented Yet)
-- `POST /api/matches/:id/chat` (Authenticated) — `{ text }`; abusive messages return HTTP `422`.
-- `POST /api/matches/:id/ask` (Authenticated) — `{ question }`; returns `{ answer: "..." }`.
+## Planned Endpoints / Features (Not Implemented Yet)
+- Full frontend match centre UI (Phase P8).
+- Optional AI innings summaries (stretch feature after mandatory deployment).

@@ -1,4 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { CommentarySource, CommentaryStatus } from '../entities/ball.entity';
 import { DeliveryOutcome } from '../enums/match.enums';
 import { MatchSummaryDto } from './match-response.dto';
 
@@ -65,6 +66,21 @@ export class BallDto {
 
   @ApiProperty({ example: 1 })
   legalBallsAfter!: number;
+
+  @ApiProperty({ example: 'Aarav Sharma scores 4 runs. Score moves to 4/0.' })
+  commentary!: string;
+
+  @ApiProperty({ enum: CommentarySource, example: CommentarySource.TEMPLATE })
+  commentarySource!: CommentarySource;
+
+  @ApiProperty({ enum: CommentaryStatus, example: CommentaryStatus.PENDING })
+  commentaryStatus!: CommentaryStatus;
+
+  @ApiPropertyOptional({ example: 'gemini-3.5-flash-lite', nullable: true })
+  commentaryModel?: string | null;
+
+  @ApiPropertyOptional({ example: '2026-12-25T11:20:05.000Z', nullable: true })
+  commentaryUpdatedAt?: string | null;
 
   @ApiProperty({ example: '2026-12-25T11:20:00.000Z' })
   createdAt!: string;

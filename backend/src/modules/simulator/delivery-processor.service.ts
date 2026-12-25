@@ -2,7 +2,12 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { BallDto, SimulateDeliveryResponseDto } from '../matches/dto/ball-response.dto';
 import { MatchSummaryDto } from '../matches/dto/match-response.dto';
-import { Ball } from '../matches/entities/ball.entity';
+import {
+  Ball,
+  CommentarySource,
+  CommentaryStatus,
+} from '../matches/entities/ball.entity';
+import { buildDeterministicCommentary } from '../commentary/deterministic-commentary';
 import { Innings } from '../matches/entities/innings.entity';
 import { Match } from '../matches/entities/match.entity';
 import { Player } from '../matches/entities/player.entity';
@@ -206,6 +211,26 @@ export class DeliveryProcessorService {
       // 6. Allocate strictly increasing sequence number from locked match row
       const nextSeq = Number(lockedMatch.lastSeq) + 1;
 
+      // Attach player names before generating deterministic commentary & DTO
+      const playerById = new Map<string, Player>();
+      for (const p of [...squadA, ...squadB]) {
+        playerById.set(p.id, p);
+      }
+      const batter = playerById.get(result.ball.batterId);
+      const bowler = playerById.get(result.ball.bowlerId);
+      const commentaryNow = new Date();
+      const deterministicCommentary = buildDeterministicCommentary({
+        outcome: result.ball.outcome,
+        batterName: batter?.name,
+        bowlerName: bowler?.name,
+        batterRuns: result.ball.batterRuns,
+        extraRuns: result.ball.extraRuns,
+        totalRuns: result.ball.totalRuns,
+        isWicket: result.ball.isWicket,
+        scoreAfter: result.ball.scoreAfter,
+        wicketsAfter: result.ball.wicketsAfter,
+      });
+
       const ballRepo = manager.getRepository(Ball);
       const ballEntity = ballRepo.create({
         matchId: lockedMatch.id,
@@ -226,16 +251,17 @@ export class DeliveryProcessorService {
         scoreAfter: result.ball.scoreAfter,
         wicketsAfter: result.ball.wicketsAfter,
         legalBallsAfter: result.ball.legalBallsAfter,
+        commentary: deterministicCommentary,
+        commentarySource: CommentarySource.TEMPLATE,
+        commentaryStatus: CommentaryStatus.PENDING,
+        commentaryModel: null,
+        commentaryUpdatedAt: commentaryNow,
+        commentaryAttempts: 0,
       });
       const savedBall = await ballRepo.save(ballEntity);
 
-      // Attach player names for DTO serialization without extra query
-      const playerById = new Map<string, Player>();
-      for (const p of [...squadA, ...squadB]) {
-        playerById.set(p.id, p);
-      }
-      savedBall.batter = playerById.get(savedBall.batterId)!;
-      savedBall.bowler = playerById.get(savedBall.bowlerId)!;
+      savedBall.batter = batter!;
+      savedBall.bowler = bowler!;
 
       // 7. Update current innings totals and state
       currentInnings.totalRuns = result.nextState.totalRuns;

@@ -3,6 +3,10 @@ import { HttpAdapterHost } from '@nestjs/core';
 import { WebSocket } from 'ws';
 import { BallDto } from '../../matches/dto/ball-response.dto';
 import { MatchSummaryDto } from '../../matches/dto/match-response.dto';
+import {
+  CommentarySource,
+  CommentaryStatus,
+} from '../../matches/entities/ball.entity';
 import { DeliveryOutcome } from '../../matches/enums/match.enums';
 import { BallCommittedEvent } from '../../matches/events/ball-committed.event';
 import { BallEventBusService } from '../../matches/events/ball-event-bus.service';
@@ -33,6 +37,9 @@ function makeBall(seq: number, matchId = 'demo'): BallDto {
     scoreAfter: seq,
     wicketsAfter: 0,
     legalBallsAfter: seq,
+    commentary: `Ball ${seq} commentary.`,
+    commentarySource: CommentarySource.TEMPLATE,
+    commentaryStatus: CommentaryStatus.PENDING,
     createdAt: '2026-12-25T10:00:00.000Z',
   };
 }

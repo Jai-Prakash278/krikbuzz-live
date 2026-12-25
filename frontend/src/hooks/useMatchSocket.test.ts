@@ -345,4 +345,56 @@ describe('useMatchSocket', () => {
     expect(receivedChatIds).toStrictEqual(['m1']);
     expect(result.current.lastSeq).toBe(0);
   });
+
+  it('handles valid commentary events without advancing ball seq cursor and ignores wrong-match or malformed commentary', () => {
+    const sockets: FakeWebSocket[] = [];
+    const receivedSeqs: number[] = [];
+
+    const { result } = renderHook(() =>
+      useMatchSocket({
+        matchId: 'demo',
+        baseUrl: 'ws://localhost:3000/ws',
+        onCommentary: (evt) => receivedSeqs.push(evt.seq),
+        createSocket: (url) => {
+          const sock = new FakeWebSocket(url);
+          sockets.push(sock);
+          return sock as unknown as WebSocket;
+        },
+      }),
+    );
+
+    act(() => {
+      sockets[0].simulateOpen();
+      sockets[0].simulateMessage({
+        type: 'commentary',
+        matchId: 'demo',
+        cycleNumber: 1,
+        seq: 7,
+        commentary: 'Great batting off Mitchell Hale. Score is 14/0.',
+        source: 'AI',
+        updatedAt: '2026-12-25T12:00:00.000Z',
+      });
+      sockets[0].simulateMessage({
+        type: 'commentary',
+        matchId: 'other',
+        cycleNumber: 1,
+        seq: 8,
+        commentary: 'Wrong room.',
+        source: 'AI',
+        updatedAt: '2026-12-25T12:00:01.000Z',
+      });
+      sockets[0].simulateMessage({
+        type: 'commentary',
+        matchId: 'demo',
+        cycleNumber: 1,
+        seq: 9,
+        commentary: '',
+        source: 'UNKNOWN',
+        updatedAt: '2026-12-25T12:00:02.000Z',
+      });
+    });
+
+    expect(receivedSeqs).toStrictEqual([7]);
+    expect(result.current.lastSeq).toBe(0);
+  });
 });

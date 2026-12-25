@@ -2,6 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AiConfig } from '../../../config/ai.config';
+import { AiPurpose, AiQuotaService } from '../ai-quota.service';
 import {
   AiProvider,
   AiProviderError,
@@ -23,7 +24,10 @@ export class GeminiProvider implements AiProvider {
   private readonly client: GoogleGenAI | null;
   private inFlightCount = 0;
 
-  constructor(configService: ConfigService) {
+  constructor(
+    configService: ConfigService,
+    private readonly quotaService: AiQuotaService,
+  ) {
     const aiConfig = configService.getOrThrow<AiConfig>('ai');
     this.apiKey = aiConfig.geminiApiKey;
     this.model = aiConfig.geminiModel;
@@ -49,14 +53,29 @@ export class GeminiProvider implements AiProvider {
       );
     }
 
+    const purpose: AiPurpose = request.purpose ?? 'MATCH_QA';
+
     this.inFlightCount += 1;
     try {
       let attempt = 0;
       while (true) {
+        const isRetry = attempt > 0;
+        const reservation = await this.quotaService.tryReserve(purpose, isRetry);
+        if (!reservation.allowed) {
+          throw new AiProviderError(
+            'QUOTA_EXCEEDED',
+            `AI quota unavailable (${reservation.reason ?? 'LIMIT'})`,
+            false,
+          );
+        }
+
         try {
           return await this.executeOnce(request);
         } catch (error: unknown) {
           const normalized = this.normalizeError(error);
+          if (normalized.category === 'QUOTA_EXCEEDED') {
+            this.quotaService.triggerCooldown();
+          }
           if (normalized.retryable && attempt < MAX_TRANSIENT_RETRIES) {
             attempt += 1;
             await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));

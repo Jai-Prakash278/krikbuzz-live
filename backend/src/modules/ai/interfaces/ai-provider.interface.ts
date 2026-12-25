@@ -19,7 +19,10 @@ export class AiProviderError extends Error {
   }
 }
 
+import type { AiPurpose } from '../ai-quota.service';
+
 export interface GenerateTextRequest {
+  purpose?: AiPurpose;
   systemInstruction: string;
   userContent: string;
   responseMimeType?: 'application/json' | 'text/plain';

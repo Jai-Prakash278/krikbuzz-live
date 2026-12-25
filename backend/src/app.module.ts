@@ -15,7 +15,9 @@ import { validateEnv } from './config/env.validation';
 import { AiModule } from './modules/ai/ai.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { ChatModule } from './modules/chat/chat.module';
+import { CommentaryModule } from './modules/commentary/commentary.module';
 import { HealthModule } from './modules/health/health.module';
+import { MatchQaModule } from './modules/match-qa/match-qa.module';
 import { MatchesModule } from './modules/matches/matches.module';
 import { PredictionsModule } from './modules/predictions/predictions.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
@@ -71,6 +73,8 @@ import { UsersModule } from './modules/users/users.module';
     AiModule,
     ChatModule,
     RealtimeModule,
+    CommentaryModule,
+    MatchQaModule,
     SimulatorModule,
   ],
   providers: [

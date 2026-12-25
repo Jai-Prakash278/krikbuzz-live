@@ -4,9 +4,9 @@
 
 A real-time, mobile-first cricket match centre with AI-powered commentary, grounded Q&A, over-based predictions, and live fan chat — built as a zero-cost, open-source modular monolith.
 
-> **Current Phase:** **P6 — Persistent Fan Chat & Gemini AI Moderation**  
-> Implemented: pnpm workspace, PostgreSQL 17 Docker Compose, NestJS backend (health, auth/RBAC/admin seed, match engine, persistent ball history, 2.5s simulator for `demo`, native `ws` WebSocket server at `/ws` with race-safe replay, over predictions/settlement/leaderboard, reusable `@google/genai` AI module + moderation service, persistent fan chat with 5/10s/user sliding-window limit & `chat` WS events), reusable frontend WS/prediction/chat infrastructure, 50-client load-test script, and automated tests.  
-> Planned: AI Commentary, Ask the Match Q&A & Innings Summaries (P7), and full frontend match centre UI.
+> **Current Phase:** **P7 — Quota-Aware AI Ball Commentary & Grounded Ask the Match Q&A**  
+> Implemented: pnpm workspace, PostgreSQL 17 Docker Compose, NestJS backend (health, auth/RBAC/admin seed, match engine, persistent ball history, 2.5s simulator for `demo`, native `ws` WebSocket server at `/ws` with race-safe replay, over predictions/settlement/leaderboard, reusable `@google/genai` AI module + shared PostgreSQL quota manager, moderation service, persistent fan chat with 5/10s/user limit, batched AI ball commentary worker + deterministic `TEMPLATE` fallback + `GET /commentary` recovery, grounded `POST /ask` Q&A with 3/60s/user limit & snapshot cache), reusable frontend WS/prediction/chat/commentary/QA infrastructure, 50-client load-test script, and 112 automated tests.  
+> Planned: Full frontend match centre UI (P8) and optional AI innings summaries.
 
 ## Repository Structure
 
@@ -21,10 +21,12 @@ krikbuzz-live/
 │   │   │   ├── seeds/       # Idempotent admin seed CLI
 │   │   │   └── data-source.ts
 │   │   ├── modules/
-│   │   │   ├── ai/          # Reusable @google/genai provider & moderation service
+│   │   │   ├── ai/          # Reusable @google/genai provider, quota manager & moderation
 │   │   │   ├── auth/        # Signup, login, /me, JWT strategy, guards, decorators
 │   │   │   ├── chat/        # Fan chat, rolling rate limiter, cursor history
+│   │   │   ├── commentary/  # Deterministic templates, batched AI worker, GET /commentary
 │   │   │   ├── health/      # GET /api/health module
+│   │   │   ├── match-qa/    # Grounded match stats, intents, cache & POST /ask
 │   │   │   ├── matches/     # Entities, demo init, event bus, GET /matches & /balls
 │   │   │   ├── predictions/ # Over predictions, eligibility, settlement, leaderboard
 │   │   │   ├── realtime/    # Native ws /ws server, replay handoff, heartbeat

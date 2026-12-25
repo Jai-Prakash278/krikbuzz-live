@@ -236,6 +236,105 @@ export class EnvironmentVariables {
   @Min(1)
   @Max(100)
   GEMINI_MAX_CONCURRENT_REQUESTS: number = 10;
+
+  // Phase P7: Shared AI Quota Manager & Asynchronous Commentary Worker
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 450 : Number(value),
+  )
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  AI_DAILY_TOTAL_BUDGET: number = 450;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 12 : Number(value),
+  )
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  AI_MINUTE_TOTAL_BUDGET: number = 12;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 225 : Number(value),
+  )
+  @IsInt()
+  @Min(0)
+  @Max(100000)
+  AI_DAILY_COMMENTARY_BUDGET: number = 225;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 110 : Number(value),
+  )
+  @IsInt()
+  @Min(0)
+  @Max(100000)
+  AI_DAILY_CHAT_MODERATION_BUDGET: number = 110;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 90 : Number(value),
+  )
+  @IsInt()
+  @Min(0)
+  @Max(100000)
+  AI_DAILY_MATCH_QA_BUDGET: number = 90;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 25 : Number(value),
+  )
+  @IsInt()
+  @Min(0)
+  @Max(10000)
+  AI_DAILY_RETRY_RESERVE: number = 25;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 60000 : Number(value),
+  )
+  @IsInt()
+  @Min(1000)
+  @Max(3600000)
+  AI_QUOTA_COOLDOWN_MS: number = 60000;
+
+  @Transform(({ value }: { value: unknown }) => {
+    if (value === undefined || value === '') return undefined;
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'string') return value.toLowerCase() === 'true' || value === '1';
+    return false;
+  })
+  @IsOptional()
+  @IsBoolean()
+  AI_COMMENTARY_ENABLED?: boolean;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 12 : Number(value),
+  )
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  AI_COMMENTARY_BATCH_SIZE: number = 12;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 30000 : Number(value),
+  )
+  @IsInt()
+  @Min(1000)
+  @Max(300000)
+  AI_COMMENTARY_MAX_WAIT_MS: number = 30000;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 120000 : Number(value),
+  )
+  @IsInt()
+  @Min(5000)
+  @Max(3600000)
+  AI_COMMENTARY_MAX_PENDING_AGE_MS: number = 120000;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 5000 : Number(value),
+  )
+  @IsInt()
+  @Min(500)
+  @Max(60000)
+  AI_COMMENTARY_POLL_INTERVAL_MS: number = 5000;
 }
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {
@@ -252,6 +351,7 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
     'ADMIN_PASSWORD',
     'GEMINI_API_KEY',
     'GEMINI_MODEL',
+    'AI_COMMENTARY_ENABLED',
   ]) {
     if (normalizedConfig[key] === '') {
       delete normalizedConfig[key];

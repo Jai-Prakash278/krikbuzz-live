@@ -14,10 +14,23 @@ import { Innings } from './innings.entity';
 import { Match } from './match.entity';
 import { Player } from './player.entity';
 
+export enum CommentarySource {
+  TEMPLATE = 'TEMPLATE',
+  AI = 'AI',
+}
+
+export enum CommentaryStatus {
+  PENDING = 'PENDING',
+  GENERATED = 'GENERATED',
+  FALLBACK = 'FALLBACK',
+  FAILED = 'FAILED',
+}
+
 @Entity({ name: 'balls' })
 @Unique('UQ_balls_match_seq', ['matchId', 'seq'])
 @Index('IDX_balls_match_cycle_innings', ['matchId', 'cycleNumber', 'inningsNumber'])
 @Index('IDX_balls_over_lookup', ['matchId', 'cycleNumber', 'inningsNumber', 'overNumber'])
+@Index('IDX_balls_commentary_worker', ['matchId', 'commentaryStatus', 'createdAt'])
 @Check('CHK_balls_cycle_number', '"cycle_number" >= 1')
 @Check('CHK_balls_innings_number', '"innings_number" IN (1, 2)')
 @Check('CHK_balls_seq', '"seq" >= 1')
@@ -106,6 +119,36 @@ export class Ball {
 
   @Column({ name: 'legal_balls_after', type: 'integer' })
   legalBallsAfter!: number;
+
+  @Column({ type: 'text', default: '' })
+  commentary!: string;
+
+  @Column({
+    name: 'commentary_source',
+    type: 'enum',
+    enum: CommentarySource,
+    enumName: 'commentary_source_enum',
+    default: CommentarySource.TEMPLATE,
+  })
+  commentarySource!: CommentarySource;
+
+  @Column({
+    name: 'commentary_status',
+    type: 'enum',
+    enum: CommentaryStatus,
+    enumName: 'commentary_status_enum',
+    default: CommentaryStatus.FALLBACK,
+  })
+  commentaryStatus!: CommentaryStatus;
+
+  @Column({ name: 'commentary_model', type: 'varchar', length: 100, nullable: true })
+  commentaryModel!: string | null;
+
+  @Column({ name: 'commentary_updated_at', type: 'timestamptz', nullable: true })
+  commentaryUpdatedAt!: Date | null;
+
+  @Column({ name: 'commentary_attempts', type: 'integer', default: 0 })
+  commentaryAttempts!: number;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;

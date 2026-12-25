@@ -36,6 +36,16 @@ export interface ChatWsEvent {
   message: ChatMessageResponseDto;
 }
 
+export interface CommentaryWsEvent {
+  type: 'commentary';
+  matchId: string;
+  cycleNumber: number;
+  seq: number;
+  commentary: string;
+  source: 'AI' | 'TEMPLATE';
+  updatedAt: string;
+}
+
 export interface NonBallWsEvent<TPayload = unknown> {
   type: NonBallWsEventType;
   matchId: string;
@@ -47,6 +57,7 @@ export type OutgoingNonBallWsEvent =
   | LeaderboardWsEvent
   | PredictionWindowWsEvent
   | ChatWsEvent
+  | CommentaryWsEvent
   | NonBallWsEvent;
 
 export function serializeBallEvent(ball: BallDto): BallWsEvent {
