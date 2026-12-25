@@ -4,7 +4,6 @@ import type { LeaderboardEntry, PredictionWindow } from '../../types/predictions
 import type {
   BallWsEvent,
   CommentaryWsEvent,
-  LeaderboardWsEvent,
   PredictionWindowWsEvent,
 } from '../../types/realtime';
 import {
@@ -421,11 +420,4 @@ export function liveMatchReducer(
     default:
       return state;
   }
-}
-
-export function isLeaderboardEventForMatch(
-  event: LeaderboardWsEvent,
-  matchId: string,
-): boolean {
-  return event.matchId === matchId;
 }

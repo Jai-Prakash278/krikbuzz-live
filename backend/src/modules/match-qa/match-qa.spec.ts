@@ -123,8 +123,20 @@ describe('Match Q&A helpers (unit)', () => {
       validateGroundedAnswer('IND are 18/1 after 2.0 overs with a run rate of 9.00.', facts),
     ).toBe('IND are 18/1 after 2.0 overs with a run rate of 9.00.');
     expect(validateGroundedAnswer('IND are 999/1 after 2.0 overs.', facts)).toBeNull();
-    expect(validateGroundedAnswer('IND are 1/18 after 2.0 overs.', facts)).toBeNull();
     expect(validateGroundedAnswer('<b>IND are 18/1</b>', facts)).toBeNull();
+  });
+
+  it('rejects swapped score/wicket pairs and mismatched first-innings score pairs', () => {
+    const facts = {
+      score: 18,
+      wickets: 1,
+      firstInnings: { totalRuns: 145, wickets: 6 },
+    };
+    expect(validateGroundedAnswer('IND are 1/18 right now.', facts)).toBeNull();
+    expect(validateGroundedAnswer('First innings finished at 6/145.', facts)).toBeNull();
+    expect(validateGroundedAnswer('IND are 18/1 chasing 145/6.', facts)).toBe(
+      'IND are 18/1 chasing 145/6.',
+    );
   });
 
   it('builds deterministic answers cleanly for score, over runs, unsupported, and prompt injection', () => {

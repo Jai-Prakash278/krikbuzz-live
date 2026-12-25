@@ -109,7 +109,9 @@ describe('Commentary helpers (unit)', () => {
     );
     expect(xssAndFalseWicket.validBySeq.size).toBe(0);
     expect(xssAndFalseWicket.rejectedSeqs).toEqual([1, 2]);
+  });
 
+  it('rejects invented shot/dismissal details and contradictory delivery outcomes', () => {
     const inventedDetailAndWrongOutcome = validateCommentaryBatchResponse(
       JSON.stringify({
         commentaries: [
@@ -121,5 +123,16 @@ describe('Commentary helpers (unit)', () => {
     );
     expect(inventedDetailAndWrongOutcome.validBySeq.size).toBe(0);
     expect(inventedDetailAndWrongOutcome.rejectedSeqs).toEqual([1, 2]);
+
+    const wrongOutcomeOnDot = validateCommentaryBatchResponse(
+      JSON.stringify({
+        commentaries: [
+          { seq: 1, text: 'A wide delivery from Mitchell Hale! Score 4/0.' },
+        ],
+      }),
+      [sampleFacts[0]],
+    );
+    expect(wrongOutcomeOnDot.validBySeq.size).toBe(0);
+    expect(wrongOutcomeOnDot.rejectedSeqs).toEqual([1]);
   });
 });
