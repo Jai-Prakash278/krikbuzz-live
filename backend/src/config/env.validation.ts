@@ -18,6 +18,8 @@ export enum NodeEnvironment {
   Test = 'test',
 }
 
+export const MIN_JWT_SECRET_BYTES = 32;
+
 export class EnvironmentVariables {
   @IsEnum(NodeEnvironment)
   NODE_ENV: NodeEnvironment = NodeEnvironment.Development;
@@ -72,16 +74,75 @@ export class EnvironmentVariables {
   @Min(1)
   THROTTLE_LIMIT: number = 100;
 
-  // Optional in Phase P1 (will be validated when P2 Auth is implemented)
+  // Number of trusted reverse-proxy hops (e.g., 1 on Render). Leave false/0 locally.
   @IsOptional()
   @IsString()
-  JWT_SECRET?: string;
+  TRUST_PROXY?: string;
+
+  // Required in Phase P2: JWT Authentication
+  @IsString({ message: 'JWT_SECRET is required and must be a string' })
+  @IsNotEmpty({ message: 'JWT_SECRET is required' })
+  JWT_SECRET!: string;
+
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' && value !== '' ? value : '1d',
+  )
+  @IsString()
+  @Matches(/^\d+(s|m|h|d)?$/, {
+    message: 'JWT_EXPIRES_IN must be a positive duration like 15m, 1h, or 1d',
+  })
+  JWT_EXPIRES_IN: string = '1d';
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 12 : Number(value),
+  )
+  @IsInt()
+  @Min(4)
+  @Max(15)
+  BCRYPT_ROUNDS: number = 12;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 60000 : Number(value),
+  )
+  @IsInt()
+  @Min(1000)
+  SIGNUP_THROTTLE_TTL_MS: number = 60000;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 5 : Number(value),
+  )
+  @IsInt()
+  @Min(1)
+  SIGNUP_THROTTLE_LIMIT: number = 5;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 60000 : Number(value),
+  )
+  @IsInt()
+  @Min(1000)
+  LOGIN_THROTTLE_TTL_MS: number = 60000;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 10 : Number(value),
+  )
+  @IsInt()
+  @Min(1)
+  LOGIN_THROTTLE_LIMIT: number = 10;
+
+  // Optional at runtime; validated explicitly only when executing pnpm db:seed:admin
+  @IsOptional()
+  @IsString()
+  ADMIN_NAME?: string;
 
   @IsOptional()
   @IsString()
-  JWT_EXPIRES_IN?: string;
+  ADMIN_EMAIL?: string;
 
-  // Optional in Phase P1 (will be validated when P5 AI is implemented)
+  @IsOptional()
+  @IsString()
+  ADMIN_PASSWORD?: string;
+
+  // Optional until Phase P5 (Gemini AI Integration)
   @IsOptional()
   @IsString()
   GEMINI_API_KEY?: string;
@@ -93,12 +154,14 @@ export class EnvironmentVariables {
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {
   const normalizedConfig: Record<string, unknown> = { ...config };
-  // Treat empty strings for optional future variables as undefined
+  // Treat empty strings for optional variables as undefined
   for (const key of [
     'DATABASE_URL',
     'DATABASE_URL_TEST',
-    'JWT_SECRET',
-    'JWT_EXPIRES_IN',
+    'TRUST_PROXY',
+    'ADMIN_NAME',
+    'ADMIN_EMAIL',
+    'ADMIN_PASSWORD',
     'GEMINI_API_KEY',
     'GEMINI_MODEL',
   ]) {
@@ -120,6 +183,21 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
       .map((err) => Object.values(err.constraints ?? {}).join(', '))
       .join('; ');
     throw new Error(`Environment validation failed: ${details}`);
+  }
+
+  if (Buffer.byteLength(validatedConfig.JWT_SECRET, 'utf8') < MIN_JWT_SECRET_BYTES) {
+    throw new Error(
+      `Environment validation failed: JWT_SECRET must be at least ${MIN_JWT_SECRET_BYTES} bytes`,
+    );
+  }
+
+  if (
+    validatedConfig.NODE_ENV === NodeEnvironment.Production &&
+    validatedConfig.BCRYPT_ROUNDS < 10
+  ) {
+    throw new Error(
+      'Environment validation failed: BCRYPT_ROUNDS must be at least 10 in production',
+    );
   }
 
   if (validatedConfig.NODE_ENV === NodeEnvironment.Test) {

@@ -4,9 +4,9 @@
 
 A real-time, mobile-first cricket match centre with AI-powered commentary, grounded Q&A, over-based predictions, and live fan chat — built as a zero-cost, open-source modular monolith.
 
-> **Current Phase:** **P1 — Project Foundation and Architecture Setup**  
-> Implemented: pnpm workspace, NestJS backend foundation (`GET /api/health`, Swagger, Helmet, CORS, Throttler, global validation/exception filter, TypeORM + migrations setup), PostgreSQL 17 Docker Compose, React + Vite + Tailwind + Ant Design landing page, and tests.  
-> Planned: Authentication (P2), Match Simulator & WebSockets (P3), Predictions/Leaderboard/Chat (P4), Gemini AI Integration (P5).
+> **Current Phase:** **P2 — Authentication and Authorization (Backend)**  
+> Implemented: pnpm workspace, PostgreSQL 17 Docker Compose, NestJS backend foundation (`GET /api/health`), users & auth modules (`POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/auth/me`, bcrypt, HS256 JWT, `JwtAuthGuard`, `RolesGuard`, `pnpm db:seed:admin`), React + Vite landing page, and automated tests.  
+> Planned: Cricket Engine & Simulator / WebSockets (P3), Predictions / Leaderboard / Chat (P4), Gemini AI Integration (P5), Frontend Auth & Match Centre UI.
 
 ## Repository Structure
 
@@ -15,14 +15,19 @@ krikbuzz-live/
 ├── backend/
 │   ├── src/
 │   │   ├── common/          # Global exception filter & logging interceptor
-│   │   ├── config/          # App/DB config & fail-fast env validation
-│   │   ├── database/        # TypeORM DataSource & migrations/
+│   │   ├── config/          # App/Auth/DB config & fail-fast env validation
+│   │   ├── database/
+│   │   │   ├── migrations/  # TypeORM migrations (CreateUsersTable)
+│   │   │   ├── seeds/       # Idempotent admin seed CLI
+│   │   │   └── data-source.ts
 │   │   ├── modules/
-│   │   │   └── health/      # GET /api/health module
+│   │   │   ├── auth/        # Signup, login, /me, JWT strategy, guards, decorators
+│   │   │   ├── health/      # GET /api/health module
+│   │   │   └── users/       # User entity, UserRole enum, UsersService, SafeUserDto
 │   │   ├── app.module.ts
 │   │   ├── app.setup.ts
 │   │   └── main.ts
-│   ├── test/                # Integration/contract tests
+│   ├── test/                # Live PostgreSQL E2E & contract tests
 │   └── .env.example
 ├── frontend/
 │   ├── src/
@@ -61,19 +66,31 @@ krikbuzz-live/
 
 2. Create local environment files from examples (real `.env` files are Git-ignored):
    ```bash
-   cp backend/.env.example backend/.env
-   cp frontend/.env.example frontend/.env
+   Copy-Item backend/.env.example backend/.env
+   Copy-Item frontend/.env.example frontend/.env
    ```
-   *(On Windows PowerShell, use `Copy-Item` instead of `cp`.)*
 
-3. Start local PostgreSQL 17 (requires Docker Desktop running):
+3. Generate a strong `JWT_SECRET` (≥ 32 bytes) and set it in `backend/.env`:
+   ```bash
+   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+   ```
+
+4. Start local PostgreSQL 17 and apply migrations:
    ```bash
    pnpm db:up
+   pnpm db:migrate
    ```
-   This starts `krikbuzz-live-postgres` on `127.0.0.1:5433` with:
-   - Development DB: `krikbuzz_live`
-   - Isolated test DB: `krikbuzz_live_test`
-   - User: `krikbuzz_user`
+   To apply migrations to the isolated test database (`krikbuzz_live_test`):
+   ```powershell
+   $env:NODE_ENV="test"; pnpm db:migrate; Remove-Item Env:NODE_ENV
+   ```
+
+5. *(Optional)* Seed an admin account explicitly (never runs automatically on startup):
+   Set `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` in your environment or `backend/.env`, then run:
+   ```bash
+   pnpm db:seed:admin
+   ```
+   Running repeatedly is safe/idempotent: existing `ADMIN` passwords are never overwritten, and existing `FAN` accounts are never silently promoted.
 
 ## Commands
 
@@ -89,7 +106,7 @@ krikbuzz-live/
 | `pnpm typecheck` | Run TypeScript type checks in both workspaces |
 | `pnpm test` | Run unit tests in both workspaces |
 | `pnpm test:backend` | Run backend Jest unit tests |
-| `pnpm test:backend:e2e` | Run backend integration/contract tests |
+| `pnpm test:backend:e2e` | Run backend live PostgreSQL E2E tests (`--runInBand`, `krikbuzz_live_test`) |
 | `pnpm test:frontend` | Run frontend Vitest tests |
 | `pnpm db:up` | Start local PostgreSQL container |
 | `pnpm db:down` | Stop local PostgreSQL container |
@@ -98,13 +115,14 @@ krikbuzz-live/
 | `pnpm db:migrate` | Run pending TypeORM migrations |
 | `pnpm db:migrate:revert` | Revert the latest TypeORM migration |
 | `pnpm db:migrate:show` | Show migration status |
+| `pnpm db:seed:admin` | Explicitly seed an `ADMIN` account (idempotent) |
 
 ## Local URLs
 
 - Frontend: http://localhost:5173
 - Backend API: http://localhost:3000/api
 - Health Check: http://localhost:3000/api/health → `{"status":"ok"}`
-- Swagger Docs: http://localhost:3000/api/docs
+- Swagger Docs: http://localhost:3000/api/docs (includes Bearer auth scheme)
 
 ## Documentation
 

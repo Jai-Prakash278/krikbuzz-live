@@ -6,9 +6,12 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AllExceptionsFilter } from './common/filters/http-exception.filter';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
 import appConfig, { AppConfig } from './config/app.config';
+import authConfig from './config/auth.config';
 import databaseConfig, { DatabaseConfig } from './config/database.config';
 import { validateEnv } from './config/env.validation';
+import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
+import { UsersModule } from './modules/users/users.module';
 
 @Module({
   imports: [
@@ -16,7 +19,7 @@ import { HealthModule } from './modules/health/health.module';
       isGlobal: true,
       cache: true,
       envFilePath: ['.env'],
-      load: [appConfig, databaseConfig],
+      load: [appConfig, authConfig, databaseConfig],
       validate: validateEnv,
     }),
     ThrottlerModule.forRootAsync({
@@ -35,7 +38,6 @@ import { HealthModule } from './modules/health/health.module';
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => {
         const db = configService.getOrThrow<DatabaseConfig>('database');
-        const app = configService.getOrThrow<AppConfig>('app');
         return {
           type: 'postgres',
           url: db.url,
@@ -44,7 +46,8 @@ import { HealthModule } from './modules/health/health.module';
           synchronize: false,
           retryAttempts: 3,
           retryDelay: 2000,
-          logging: app.nodeEnv === 'development' ? ['error', 'warn'] : ['error'],
+          // Disable raw SQL parameter logging so password hashes never appear in logs
+          logging: false,
           extra: {
             connectionTimeoutMillis: 5000,
           },
@@ -52,6 +55,8 @@ import { HealthModule } from './modules/health/health.module';
       },
     }),
     HealthModule,
+    UsersModule,
+    AuthModule,
   ],
   providers: [
     {

@@ -29,6 +29,7 @@
     "db:status": "docker compose ps",
     "db:migrate": "pnpm --filter backend migration:run",
     "db:migrate:revert": "pnpm --filter backend migration:revert",
-    "db:migrate:show": "pnpm --filter backend migration:show"
+    "db:migrate:show": "pnpm --filter backend migration:show",
+    "db:seed:admin": "pnpm --filter backend seed:admin"
   }
 }

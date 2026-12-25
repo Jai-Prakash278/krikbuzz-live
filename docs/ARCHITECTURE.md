@@ -1,6 +1,6 @@
 # Krikbuzz Live — Architecture Overview
 
-> **Status:** Phase P1 (Project Foundation & Architecture Setup) is implemented. All domain modules, authentication, simulation, WebSockets, predictions, chat, and Gemini AI integration are **planned** for subsequent phases.
+> **Status:** Phase P1 (Foundation) and Phase P2 (Backend Authentication & Authorization) are implemented. Frontend auth UI, cricket simulation, WebSockets, predictions, chat, and Gemini AI integration are **planned** for subsequent phases.
 
 ## 1. Architectural Style: Modular Monolith
 
@@ -38,7 +38,13 @@ flowchart LR
 - Global `AllExceptionsFilter` returning consistent JSON error bodies without leaking stack traces or internal details in production.
 - Structured HTTP request logging interceptor and graceful shutdown hooks.
 - TypeORM PostgreSQL integration with `synchronize: false` and migration-based schema management (`src/database/data-source.ts`).
-- Implemented endpoint: `GET /api/health` returning `{ "status": "ok" }`.
+- Implemented endpoints: `GET /api/health`, `POST /api/auth/signup`, `POST /api/auth/login`, and supporting `GET /api/auth/me`.
+- Authentication & Authorization (Phase P2 — *Implemented*):
+  - `users` module with UUID primary key, normalized unique email, `password_hash` (`select: false`), `user_role_enum` (`FAN`, `ADMIN`), timestamps, and explicit `toSafeUser()` serialization.
+  - `auth` module using bcrypt (configurable rounds, default 12; rejects >72 UTF-8 byte inputs), HS256 JWT Bearer strategy with explicit algorithm verification and ≥32-byte `JWT_SECRET`, `JwtAuthGuard`, `RolesGuard`, `@Roles()`, `@CurrentUser()`, and `@Public()`.
+  - Database-backed user lookup on every authenticated request ensures deleted users are rejected (`401`) and role changes take effect immediately.
+  - Endpoint-specific rate limits: signup (5/min/IP) and login (10/min/IP); configurable `TRUST_PROXY` hop count (default `false` locally).
+  - Explicit, idempotent admin seeding via `pnpm db:seed:admin` (never runs on startup, never promotes existing `FAN` accounts, never overwrites existing admin passwords).
 
 ## 3. PostgreSQL Persistence
 

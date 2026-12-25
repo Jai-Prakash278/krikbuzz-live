@@ -1,6 +1,7 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import type { Express } from 'express';
 import helmet from 'helmet';
 import { AppConfig } from './config/app.config';
 
@@ -8,6 +9,11 @@ export function configureApp(app: INestApplication): void {
   const configService = app.get(ConfigService);
   const appCfg = configService.get<AppConfig>('app');
   const corsOrigins = appCfg?.corsOrigins ?? ['http://localhost:5173'];
+
+  // Explicitly configure trusted reverse-proxy hops (default false locally).
+  // Never blindly trust arbitrary X-Forwarded-For headers.
+  const expressApp = app.getHttpAdapter().getInstance() as Express;
+  expressApp.set('trust proxy', appCfg?.trustProxy ?? false);
 
   app.setGlobalPrefix('api');
 
@@ -37,7 +43,7 @@ export function configureApp(app: INestApplication): void {
       forbidNonWhitelisted: true,
       transform: true,
       transformOptions: {
-        enableImplicitConversion: true,
+        enableImplicitConversion: false,
       },
     }),
   );
@@ -47,9 +53,9 @@ export function configureApp(app: INestApplication): void {
   const swaggerConfig = new DocumentBuilder()
     .setTitle('Krikbuzz Live API')
     .setDescription(
-      'Real-Time Cricket Match Centre with AI — REST API documentation. Phase P1 implements GET /api/health.',
+      'Real-Time Cricket Match Centre with AI — REST API documentation. Phase P2 implements GET /api/health, POST /api/auth/signup, POST /api/auth/login, and GET /api/auth/me.',
     )
-    .setVersion('0.1.0')
+    .setVersion('0.2.0')
     .addBearerAuth()
     .build();
 
