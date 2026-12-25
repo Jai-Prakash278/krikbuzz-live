@@ -198,7 +198,7 @@ export function AskMatchPanel({ matchId }: AskMatchPanelProps) {
                           </span>
                         ) : null}
                       </div>
-                      <span className="text-slate-500 tabular-nums">
+                      <span className="text-slate-400 tabular-nums">
                         Snapshot: Cycle {item.response.cycleNumber} • Seq #{item.response.asOfSeq}
                       </span>
                     </div>

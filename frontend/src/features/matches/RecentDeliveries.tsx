@@ -29,7 +29,7 @@ export function RecentDeliveries({ balls, maxItems = 12 }: RecentDeliveriesProps
           Recent Balls
         </span>
         {recent.length > 0 ? (
-          <span className="text-[11px] text-slate-500">
+          <span className="text-[11px] text-slate-400">
             (oldest → latest)
           </span>
         ) : null}
@@ -42,12 +42,14 @@ export function RecentDeliveries({ balls, maxItems = 12 }: RecentDeliveriesProps
       ) : (
         <div
           ref={stripRef}
-          className="kb-scrollbar-none flex items-center gap-1.5 overflow-x-auto py-0.5"
+          tabIndex={0}
+          aria-label="Recent delivery outcomes"
+          className="kb-scrollbar-none flex items-center gap-1.5 overflow-x-auto rounded-md py-0.5"
         >
           {recent.map((ball) => (
             <div key={ball.seq} className="flex flex-col items-center gap-0.5">
               <OutcomePill outcome={ball.outcome} size="sm" />
-              <span className="text-[10px] text-slate-500 tabular-nums">
+              <span className="text-[10px] text-slate-400 tabular-nums">
                 {ball.overNumber}.{ball.deliveryInOver}
               </span>
             </div>

@@ -104,7 +104,7 @@ export function CommentaryFeed({ balls, isLoading = false }: CommentaryFeedProps
                     <p className="text-sm leading-relaxed text-slate-100">
                       {ball.commentary || `${ball.outcome} — score ${ball.scoreAfter}/${ball.wicketsAfter}.`}
                     </p>
-                    <p className="text-[11px] text-slate-500 tabular-nums">
+                    <p className="text-[11px] text-slate-400 tabular-nums">
                       Inn {ball.inningsNumber} • Seq #{ball.seq}
                     </p>
                   </div>
