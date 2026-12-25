@@ -8,7 +8,7 @@ interface ErrorStateProps {
 }
 
 export function ErrorState({
-  title = 'Unable to connect',
+  title = 'Unable to load data',
   message,
   onRetry,
 }: ErrorStateProps) {

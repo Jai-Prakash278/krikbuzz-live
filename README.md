@@ -4,9 +4,9 @@
 
 A real-time, mobile-first cricket match centre with AI-powered commentary, grounded Q&A, over-based predictions, and live fan chat — built as a zero-cost, open-source modular monolith.
 
-> **Current Phase:** **P7 — Quota-Aware AI Ball Commentary & Grounded Ask the Match Q&A**  
-> Implemented: pnpm workspace, PostgreSQL 17 Docker Compose, NestJS backend (health, auth/RBAC/admin seed, match engine, persistent ball history, 2.5s simulator for `demo`, native `ws` WebSocket server at `/ws` with race-safe replay, over predictions/settlement/leaderboard, reusable `@google/genai` AI module + shared PostgreSQL quota manager, moderation service, persistent fan chat with 5/10s/user limit, batched AI ball commentary worker + deterministic `TEMPLATE` fallback + `GET /commentary` recovery, grounded `POST /ask` Q&A with 3/60s/user limit & snapshot cache), reusable frontend WS/prediction/chat/commentary/QA infrastructure, 50-client load-test script, and 112 automated tests.  
-> Planned: Full frontend match centre UI (P8) and optional AI innings summaries.
+> **Current Phase:** **P8 — Complete Responsive Frontend Match Centre**  
+> Implemented: pnpm workspace, PostgreSQL 17 Docker Compose, NestJS backend (health, auth/RBAC/admin seed, match engine, persistent ball history, 2.5s simulator for `demo`, native `ws` WebSocket server at `/ws` with race-safe replay, over predictions/settlement/leaderboard, reusable `@google/genai` AI module + shared PostgreSQL quota manager, moderation service, persistent fan chat with 5/10s/user limit, batched AI ball commentary worker + deterministic `TEMPLATE` fallback + `GET /commentary` recovery, grounded `POST /ask` Q&A with 3/60s/user limit & snapshot cache), complete dark-first responsive React match centre frontend (`/`, `/match/:id`, `/login`, `/signup`, `/admin`, `*`), 50-client load-test script, and **127 automated tests**.  
+> Planned: Final testing & security audit (P9), deployment to Render + Neon, and optional AI innings summaries.
 
 ## Repository Structure
 
@@ -38,14 +38,18 @@ krikbuzz-live/
 │   ├── test/                # Live PostgreSQL E2E & contract tests
 │   └── .env.example
 ├── frontend/
+│   ├── public/
+│   │   └── _redirects       # SPA fallback rewrite for static hosting (Render)
 │   ├── src/
-│   │   ├── components/      # ErrorBoundary, LoadingState, ErrorState
-│   │   ├── contexts/
-│   │   ├── features/        # health query hook
-│   │   ├── hooks/
-│   │   ├── pages/           # LandingPage
-│   │   ├── services/        # env, Axios client, healthService
-│   │   └── types/
+│   │   ├── components/      # AppHeader, AppLayout, ErrorBoundary, RequireAdmin, OutcomePill
+│   │   ├── contexts/        # AuthContext (JWT session verification via /api/auth/me)
+│   │   ├── features/        # matches (reducer/scoreboard), commentary, scorecard, predictions, leaderboard, chat, match-qa
+│   │   ├── hooks/           # useMatchSocket (native WS, reconnect, cursor safety)
+│   │   ├── lib/             # Dark broadcast theme, normalized API errors, Zod resolver
+│   │   ├── pages/           # HomePage, MatchCentrePage, LoginPage, SignupPage, AdminPage, NotFoundPage
+│   │   ├── services/        # apiClient, auth, matches, predictions, chat, qa, websocketClient
+│   │   ├── types/           # Strict TS domain & WS event contracts
+│   │   └── utils/           # Legal-ball cricket math, scorecard derivation, open-redirect guard
 │   └── .env.example
 ├── docs/
 │   ├── ARCHITECTURE.md

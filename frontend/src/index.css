@@ -1,36 +1,138 @@
 @import "tailwindcss";
 
-@layer base {
-  :root {
-    color-scheme: light;
-    font-family:
-      'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
-      Arial, sans-serif;
-    background-color: #f8fafc;
-    color: #0f172a;
-  }
+:root {
+  color-scheme: dark;
+  --kb-bg: #0b1120;
+  --kb-surface: #151e2e;
+  --kb-elevated: #1e293b;
+  --kb-accent: #22c55e;
+  --kb-accent-dim: rgba(34, 197, 94, 0.14);
+  --kb-text: #f8fafc;
+  --kb-text-muted: #94a3b8;
+  --kb-border: #263449;
+  --kb-danger: #ef4444;
+  --kb-danger-dim: rgba(239, 68, 68, 0.14);
+  --kb-warning: #f59e0b;
+  --kb-warning-dim: rgba(245, 158, 11, 0.14);
+  --kb-ai: #a78bfa;
+  --kb-ai-dim: rgba(167, 139, 250, 0.14);
+  font-family:
+    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
+    Arial, sans-serif;
+  background-color: var(--kb-bg);
+  color: var(--kb-text);
+}
 
+@layer base {
+  html,
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: #f8fafc;
+    background-color: var(--kb-bg);
+    color: var(--kb-text);
+    overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
-  .skip-link {
-    position: absolute;
-    left: -9999px;
-    top: 0;
-    z-index: 50;
-    padding: 0.75rem 1rem;
-    background-color: #065f46;
-    color: #ffffff;
-    font-weight: 600;
-    border-radius: 0 0 0.5rem 0;
+  #root {
+    min-height: 100vh;
   }
 
-  .skip-link:focus {
-    left: 0;
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid var(--kb-accent);
+    outline-offset: 2px;
   }
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  padding: 0.75rem 1rem;
+  background-color: var(--kb-accent);
+  color: #052e16;
+  font-weight: 700;
+  border-radius: 0 0 0.5rem 0;
+}
+
+.skip-link:focus {
+  left: 0;
+}
+
+.kb-card {
+  background-color: var(--kb-surface);
+  border: 1px solid var(--kb-border);
+  border-radius: 0.875rem;
+}
+
+.kb-card-elevated {
+  background-color: var(--kb-elevated);
+  border: 1px solid var(--kb-border);
+  border-radius: 0.75rem;
+}
+
+.kb-scrollbar-none {
+  scrollbar-width: none;
+}
+
+.kb-scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes kb-score-pulse {
+  0% {
+    transform: scale(1);
+    color: var(--kb-text);
+  }
+  35% {
+    transform: scale(1.06);
+    color: var(--kb-accent);
+  }
+  100% {
+    transform: scale(1);
+    color: var(--kb-text);
+  }
+}
+
+@keyframes kb-live-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.kb-score-flash {
+  animation: kb-score-pulse 420ms ease-out;
+}
+
+.kb-live-pulse {
+  animation: kb-live-dot 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kb-score-flash,
+  .kb-live-pulse {
+    animation: none;
+  }
+}
+
+/* Ant Design dark-surface harmony tweaks */
+.ant-alert {
+  border-radius: 0.75rem;
+}
+
+.ant-modal-content,
+.ant-drawer-content {
+  background-color: var(--kb-surface) !important;
+  color: var(--kb-text) !important;
 }

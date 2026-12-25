@@ -29,17 +29,19 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   public render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
-          <Result
-            status="error"
-            title="Something went wrong"
-            subTitle="An unexpected error occurred while rendering the application."
-            extra={
-              <Button type="primary" onClick={this.handleReload}>
-                Reload page
-              </Button>
-            }
-          />
+        <div className="flex min-h-screen items-center justify-center bg-[var(--kb-bg)] p-6">
+          <div className="kb-card max-w-md p-6">
+            <Result
+              status="error"
+              title="Something went wrong"
+              subTitle="An unexpected error occurred while rendering the application."
+              extra={
+                <Button type="primary" onClick={this.handleReload}>
+                  Reload page
+                </Button>
+              }
+            />
+          </div>
         </div>
       );
     }

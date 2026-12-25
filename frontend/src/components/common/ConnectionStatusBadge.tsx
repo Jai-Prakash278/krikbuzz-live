@@ -1,0 +1,75 @@
+import { Wifi, WifiOff, Loader2, RefreshCw } from 'lucide-react';
+import type { ConnectionStatus } from '../../types/realtime';
+
+interface ConnectionStatusBadgeProps {
+  status: ConnectionStatus;
+  onRetry?: () => void;
+  compact?: boolean;
+}
+
+export function ConnectionStatusBadge({
+  status,
+  onRetry,
+  compact = false,
+}: ConnectionStatusBadgeProps) {
+  const config: Record<
+    ConnectionStatus,
+    { label: string; classes: string; icon: React.ReactNode; liveDot?: boolean }
+  > = {
+    connected: {
+      label: 'Live',
+      classes: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+      icon: <Wifi className="h-3.5 w-3.5" aria-hidden="true" />,
+      liveDot: true,
+    },
+    connecting: {
+      label: 'Connecting',
+      classes: 'border-amber-500/40 bg-amber-500/15 text-amber-200',
+      icon: <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />,
+    },
+    reconnecting: {
+      label: 'Reconnecting',
+      classes: 'border-amber-500/40 bg-amber-500/15 text-amber-200',
+      icon: <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />,
+    },
+    disconnected: {
+      label: 'Disconnected',
+      classes: 'border-red-500/40 bg-red-500/15 text-red-300',
+      icon: <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />,
+    },
+  };
+
+  const current = config[status];
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="inline-flex items-center gap-1.5"
+    >
+      <span
+        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold tracking-wide ${current.classes}`}
+      >
+        {current.liveDot ? (
+          <span
+            className="kb-live-pulse h-1.5 w-1.5 rounded-full bg-emerald-400"
+            aria-hidden="true"
+          />
+        ) : (
+          current.icon
+        )}
+        <span>{compact ? current.label : `Feed: ${current.label}`}</span>
+      </span>
+      {status === 'disconnected' && onRetry ? (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="rounded-md border border-[var(--kb-border)] bg-[var(--kb-elevated)] px-2 py-1 text-xs font-medium text-[var(--kb-text)] hover:border-[var(--kb-accent)]"
+          aria-label="Retry live connection"
+        >
+          Retry
+        </button>
+      ) : null}
+    </div>
+  );
+}

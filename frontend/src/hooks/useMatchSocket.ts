@@ -50,6 +50,7 @@ export interface UseMatchSocketResult {
   lastSeq: number;
   hasGap: boolean;
   reconnectAttempt: number;
+  reconnectNow: () => void;
 }
 
 export function useMatchSocket({
@@ -71,6 +72,7 @@ export function useMatchSocket({
   const [lastSeq, setLastSeq] = useState<number>(initialSince);
   const [hasGap, setHasGap] = useState<boolean>(false);
   const [reconnectAttempt, setReconnectAttempt] = useState<number>(0);
+  const [manualReconnectTick, setManualReconnectTick] = useState<number>(0);
 
   const onBallRef = useRef(onBall);
   const onLeaderboardRef = useRef(onLeaderboard);
@@ -95,6 +97,7 @@ export function useMatchSocket({
   // Monotonically incrementing generation token prevents stale socket callbacks from mutating state
   const generationRef = useRef(0);
   const lastAppliedSeqRef = useRef<number>(initialSince);
+  const prevInitKeyRef = useRef<string>('');
 
   useEffect(() => {
     const myGeneration = generationRef.current + 1;
@@ -105,9 +108,13 @@ export function useMatchSocket({
       return;
     }
 
-    const startSeq = Number.isSafeInteger(initialSince) && initialSince >= 0 ? initialSince : 0;
-    lastAppliedSeqRef.current = startSeq;
-    setLastSeq(startSeq);
+    const initKey = `${matchId}:${initialSince}:${baseUrl}`;
+    if (prevInitKeyRef.current !== initKey) {
+      const startSeq = Number.isSafeInteger(initialSince) && initialSince >= 0 ? initialSince : 0;
+      prevInitKeyRef.current = initKey;
+      lastAppliedSeqRef.current = startSeq;
+      setLastSeq(startSeq);
+    }
     setHasGap(false);
     setReconnectAttempt(0);
 
@@ -267,7 +274,11 @@ export function useMatchSocket({
       activeSocket = null;
       setStatus('disconnected');
     };
-  }, [matchId, initialSince, baseUrl, enabled]);
+  }, [matchId, initialSince, baseUrl, enabled, manualReconnectTick]);
 
-  return { status, lastSeq, hasGap, reconnectAttempt };
+  const reconnectNow = () => {
+    setManualReconnectTick((t) => t + 1);
+  };
+
+  return { status, lastSeq, hasGap, reconnectAttempt, reconnectNow };
 }

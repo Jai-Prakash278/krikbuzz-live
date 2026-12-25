@@ -1,6 +1,6 @@
 # Krikbuzz Live — Architecture Overview
 
-> **Status:** Phases P1–P7 (Foundation, Auth/RBAC, Match Engine & Simulator, Native WebSocket Broadcasting & Ordered Replay, Over Predictions / Settlement / Live Leaderboard, Persistent Fan Chat + Gemini AI Moderation, **Shared AI Quota Manager, Batched AI Commentary, and Grounded Ask the Match Q&A**) are implemented. Full frontend match centre UI and optional innings summaries are **planned** for subsequent phases.
+> **Status:** Phases P1–P8 (Foundation, Auth/RBAC, Match Engine & Simulator, Native WebSocket Broadcasting & Ordered Replay, Over Predictions / Settlement / Live Leaderboard, Persistent Fan Chat + Gemini AI Moderation, Shared AI Quota Manager / Batched AI Commentary / Grounded Ask the Match Q&A, and **Complete Responsive Frontend Match Centre**) are implemented. Final testing/security audit, deployment, and optional innings summaries remain.
 
 ## 1. Architectural Style: Modular Monolith
 
@@ -22,13 +22,13 @@ flowchart LR
 
 ## 2. Responsibilities
 
-### Frontend (`frontend/`) — *Foundation Implemented*
-- Mobile-first, responsive, accessible UI shell (React, TypeScript strict mode, Tailwind CSS, Ant Design, Lucide React).
-- Routing via React Router (`/` landing page implemented; match centre routes planned).
-- Server-state caching and retries via TanStack React Query + Axios client configured from `VITE_API_BASE_URL`.
-- Form handling and schema validation (React Hook Form + Zod — planned for auth, predictions, chat, AI Q&A).
-- Error boundary, accessible loading indicators, and retryable error states.
-- Environment-based WebSocket URL (`VITE_WS_URL`) reserved for real-time updates.
+### Frontend (`frontend/`) — *Complete Match Centre Implemented (Phase P8)*
+- Dark-first modern sports broadcast theme (`#0B1120` bg, `#151E2E` cards, `#1E293B` elevated, `#22C55E` live accent, `#A78BFA` AI accent, `#EF4444` wickets, `#F59E0B` extras) synced between CSS variables and Ant Design dark algorithm tokens.
+- Route-level lazy loading (`/` HomePage, `/match/:id` MatchCentrePage, `/login`, `/signup`, `/admin` protected via `RequireAdmin`, `*` NotFoundPage) plus `public/_redirects` for static SPA hosting.
+- **AuthContext:** Verifies stored JWT via `GET /api/auth/me`, clears invalid sessions on `401`, validates redirect destinations against open redirects, never sends `confirmPassword` or role on signup. Documented XSS caveat for `localStorage`: all user/AI strings render strictly as plain text (never `dangerouslySetInnerHTML`).
+- **Centralized Live Match State (`matchStateReducer.ts`):** Race-safe REST-to-WebSocket initialization (recovers tail balls if snapshot advances mid-fetch), duplicate suppression, stale REST snapshot guard, innings transition summary, clean cycle rollover isolation, in-place `commentary` updates (no duplicates, never downgrades `AI` → `TEMPLATE`, never advances `lastSeq`), and bounded DOM rendering.
+- **Reconnect Recovery:** Replays missed balls via `/ws?matchId=<id>&since=<lastSeq>`, refreshes prediction window, leaderboard, latest chat messages (merged by `id`), and bounded commentary updates starting before the oldest displayed delivery via `GET /api/matches/:id/commentary`.
+- **Accessibility & Responsive UX:** Skip link, semantic landmarks/tables, `aria-live="polite"` for wickets & connection status only, keyboard-navigable tabs (horizontal scrollable tab bar on mobile `< lg`, 2-column dashboard on desktop `lg+`), non-color indicators, and `prefers-reduced-motion` support.
 
 ### Backend (`backend/`) — *Foundation Implemented*
 - Global API prefix `/api` and interactive Swagger docs at `/api/docs`.
