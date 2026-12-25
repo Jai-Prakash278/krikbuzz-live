@@ -1,0 +1,97 @@
+# Krikbuzz Live — Architecture Overview
+
+> **Status:** Phase P1 (Project Foundation & Architecture Setup) is implemented. All domain modules, authentication, simulation, WebSockets, predictions, chat, and Gemini AI integration are **planned** for subsequent phases.
+
+## 1. Architectural Style: Modular Monolith
+
+Krikbuzz Live follows a **modular monolith** architecture inside a single pnpm workspace containing two independently buildable applications:
+
+- **`backend/`** — NestJS REST API (and future native `ws` WebSocket gateway) backed by PostgreSQL via TypeORM.
+- **`frontend/`** — React + Vite single-page application styled with Tailwind CSS and Ant Design.
+
+This architecture satisfies a strict one-day build deadline and zero-cost budget while keeping clear domain module boundaries under `backend/src/modules/` and `frontend/src/features/`. Redis, BullMQ, and microservices are intentionally excluded.
+
+```mermaid
+flowchart LR
+  User["Browser / Mobile Client"] -->|HTTP REST| FE["React + Vite Frontend (Render Static)"]
+  FE -->|GET/POST /api/*| BE["NestJS Backend (Render Web Service)"]
+  FE -.->|Planned: WS /ws?matchId=&since=| WS["Native ws Gateway (in Backend)"]
+  BE -->|TypeORM| DB["PostgreSQL 17 (Docker local / Neon prod)"]
+  BE -.->|Planned: Async SDK calls| AI["Google Gemini Free Tier (@google/genai)"]
+```
+
+## 2. Responsibilities
+
+### Frontend (`frontend/`) — *Foundation Implemented*
+- Mobile-first, responsive, accessible UI shell (React, TypeScript strict mode, Tailwind CSS, Ant Design, Lucide React).
+- Routing via React Router (`/` landing page implemented; match centre routes planned).
+- Server-state caching and retries via TanStack React Query + Axios client configured from `VITE_API_BASE_URL`.
+- Form handling and schema validation (React Hook Form + Zod — planned for auth, predictions, chat, AI Q&A).
+- Error boundary, accessible loading indicators, and retryable error states.
+- Environment-based WebSocket URL (`VITE_WS_URL`) reserved for real-time updates.
+
+### Backend (`backend/`) — *Foundation Implemented*
+- Global API prefix `/api` and interactive Swagger docs at `/api/docs`.
+- Fail-fast environment validation (`src/config/env.validation.ts`).
+- Security middleware: Helmet headers, environment-based CORS allowlist, configurable request rate limiting (`@nestjs/throttler`).
+- Global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`).
+- Global `AllExceptionsFilter` returning consistent JSON error bodies without leaking stack traces or internal details in production.
+- Structured HTTP request logging interceptor and graceful shutdown hooks.
+- TypeORM PostgreSQL integration with `synchronize: false` and migration-based schema management (`src/database/data-source.ts`).
+- Implemented endpoint: `GET /api/health` returning `{ "status": "ok" }`.
+
+## 3. PostgreSQL Persistence
+
+- **Local development:** Docker Compose runs PostgreSQL 17 (`postgres:17-alpine`) bound to `127.0.0.1:5433` with persistent named volume `krikbuzz_postgres_data`, dedicated user `krikbuzz_user`, development DB `krikbuzz_live`, and isolated test DB `krikbuzz_live_test`.
+- **Production (Planned):** Neon free-tier PostgreSQL configured via `DATABASE_URL` with SSL (`sslmode=require` or `DATABASE_SSL=true`).
+- **Migrations:** All schema changes must go through TypeORM migrations under `backend/src/database/migrations/`. `synchronize` is disabled in all environments.
+- **Test Isolation:** Automated tests use `DATABASE_URL_TEST` and must never modify development or production data.
+
+## 4. Planned Real-Time & Domain Architecture
+
+> Everything in this section is **planned** and NOT implemented in Phase P1.
+
+### 4.1 Native WebSocket Communication (`ws`)
+- A native `ws` server will attach to the same HTTP server started by NestJS at path `/ws`.
+- Clients connect to `/ws?matchId=<id>&since=<seq>`.
+- Keeps deployment simple on a single Render free-tier web service port.
+
+### 4.2 Automatic Ball-by-Ball Match Simulator
+- Triggered only by authenticated admins via `POST /api/matches/:id/simulate`.
+- Generates realistic cricket deliveries sequentially inside PostgreSQL transactions.
+- Assigns a strictly monotonically increasing integer `seq` per match and persists each ball before broadcasting `{ type: "ball", seq, ... }` to subscribed WebSocket clients.
+
+### 4.3 Ordered Sequence-Based Replay Strategy
+- Clients track the highest `seq` received.
+- On reconnect, the client connects with `?matchId=<id>&since=<lastSeq>` (or calls `GET /api/matches/:id/balls?since=<lastSeq>`).
+- The backend queries persisted balls where `seq > since ORDER BY seq ASC` and replays missed events in exact order before switching to live broadcasts, deduplicating by `seq` on the client.
+
+### 4.4 Over-Based Predictions & Scoring
+- Authenticated fans submit predictions via `POST /api/matches/:id/predictions` with `{ innings, over, bucket }`, where `bucket` is `"0-5"`, `"6-10"`, or `"11+"`.
+- Backend enforces locking before the target over begins (rejected once the over starts/finishes) and enforces one prediction per user/match/innings/over via database unique constraint.
+- When an over completes, the backend computes total runs in that over, scores matching predictions inside the transaction, and updates the live leaderboard served by `GET /api/matches/:id/leaderboard`.
+
+### 4.5 Real-Time Fan Chat & Moderation
+- Fans post messages via `POST /api/matches/:id/chat` with `{ text }`.
+- Moderation combines fast deterministic checks with Gemini AI classification (when configured).
+- Abusive messages are rejected with **HTTP 422 Unprocessable Entity** and never broadcast or persisted as approved chat messages.
+
+### 4.6 Asynchronous Gemini AI Commentary & Grounded Q&A
+- Uses the official `@google/genai` SDK on the Google Gemini free tier.
+- `GEMINI_API_KEY` lives exclusively on the backend — never exposed to the frontend.
+- Commentary generation runs asynchronously after ball persistence so live scoreboard updates and WebSocket broadcasts are never blocked by AI latency.
+- Q&A (`POST /api/matches/:id/ask`) computes factual match statistics directly from PostgreSQL and passes them as grounded context to Gemini so answers stay accurate.
+
+## 5. Planned Free-Tier Deployment & Constraints
+
+| Component | Service | Notes |
+| --- | --- | --- |
+| Frontend | Render Static Site (free tier) | Built via `pnpm --filter frontend build`, serves `frontend/dist` with SPA rewrite. |
+| Backend + WebSocket | Render Web Service (free tier) | Single Node 24 service serving `/api/*` and `/ws`. |
+| Database | Neon PostgreSQL (free tier) | Connected via `DATABASE_URL` with SSL enabled. |
+| AI | Google Gemini API (free tier) | Used asynchronously with graceful fallback. |
+
+### Known Free-Tier Limitations
+- **Cold starts / sleep:** Render free-tier web services spin down after inactivity; the first request after sleep may take 30–60 seconds and drop idle WebSocket connections. Sequence-based replay (`?since=<seq>`) mitigates missed balls on reconnect.
+- **Neon compute suspend:** Idle Neon databases auto-suspend and briefly wake on the next connection; connection timeouts and retries are configured to absorb wake latency.
+- **Gemini API quotas:** Free-tier requests per minute/day are limited. Commentary is processed asynchronously with error handling/fallback, and core scoring/simulation/predictions remain fully functional even if Gemini rate-limits or is unavailable.

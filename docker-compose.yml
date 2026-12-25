@@ -1,0 +1,25 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: krikbuzz-live-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-krikbuzz_live}
+      POSTGRES_USER: ${POSTGRES_USER:-krikbuzz_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-krikbuzz_dev_password}
+      POSTGRES_TEST_DB: ${POSTGRES_TEST_DB:-krikbuzz_live_test}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - krikbuzz_postgres_data:/var/lib/postgresql/data
+      - ./scripts/postgres/init-test-db.sh:/docker-entrypoint-initdb.d/01-init-test-db.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-krikbuzz_user} -d ${POSTGRES_DB:-krikbuzz_live}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  krikbuzz_postgres_data:
+    name: krikbuzz_postgres_data
