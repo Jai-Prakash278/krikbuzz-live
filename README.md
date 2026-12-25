@@ -4,9 +4,9 @@
 
 A real-time, mobile-first cricket match centre with AI-powered commentary, grounded Q&A, over-based predictions, and live fan chat — built as a zero-cost, open-source modular monolith.
 
-> **Current Phase:** **P3 — Cricket Match Engine, Persistent Ball History & Automatic Simulator**  
-> Implemented: pnpm workspace, PostgreSQL 17 Docker Compose, NestJS backend (`GET /api/health`, auth/RBAC/admin seed, `matches` + `balls` persistence, pure cricket scoring engine, transactional processor, automatic 3s simulator for match `demo`, `GET /api/matches`, `GET /api/matches/:id/balls?since=<seq>`, ADMIN-only `POST /api/matches/:id/simulate`), React + Vite landing page, and automated tests.  
-> Planned: WebSockets (P4), Predictions & Leaderboard (P5), Fan Chat (P6), Gemini AI Integration (P7), and full frontend match centre UI.
+> **Current Phase:** **P4 — Native WebSocket Broadcasting & Ordered Reconnect Replay**  
+> Implemented: pnpm workspace, PostgreSQL 17 Docker Compose, NestJS backend (health, auth/RBAC/admin seed, match engine, persistent ball history, 2.5s automatic simulator for `demo`, native `ws` WebSocket server at `/ws` with race-safe replay handoff), reusable frontend WebSocket client & `useMatchSocket` hook, 50-client load-test script, and automated tests.  
+> Planned: Predictions & Leaderboard (P5), Fan Chat (P6), Gemini AI Integration (P7), and full frontend match centre UI.
 
 ## Repository Structure
 
@@ -24,7 +24,8 @@ krikbuzz-live/
 │   │   │   ├── auth/        # Signup, login, /me, JWT strategy, guards, decorators
 │   │   │   ├── health/      # GET /api/health module
 │   │   │   ├── matches/     # Entities, demo init, event bus, GET /matches & /balls
-│   │   │   ├── simulator/   # Pure cricket engine, tx processor, scheduler, POST /simulate
+│   │   │   ├── realtime/    # Native ws /ws server, replay handoff, heartbeat
+│   │   │   ├── simulator/   # Pure cricket engine, tx processor, 2.5s scheduler, POST /simulate
 │   │   │   └── users/       # User entity, UserRole enum, UsersService, SafeUserDto
 │   │   ├── app.module.ts
 │   │   ├── app.setup.ts
@@ -118,12 +119,14 @@ krikbuzz-live/
 | `pnpm db:migrate:revert` | Revert the latest TypeORM migration |
 | `pnpm db:migrate:show` | Show migration status |
 | `pnpm db:seed:admin` | Explicitly seed an `ADMIN` account (idempotent) |
+| `node scripts/load-test/ws-load-test.mjs` | Run 50-client native WebSocket load & reconnect recovery test |
 
 ## Local URLs
 
 - Frontend: http://localhost:5173
 - Backend API: http://localhost:3000/api
 - Health Check: http://localhost:3000/api/health → `{"status":"ok"}`
+- WebSocket Endpoint: `ws://localhost:3000/ws?matchId=demo&since=0`
 - Swagger Docs: http://localhost:3000/api/docs (includes Bearer auth scheme)
 
 ## Documentation

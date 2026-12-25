@@ -18,6 +18,7 @@ export default registerAs('simulator', (): SimulatorConfig => {
   return {
     enabled: parseBool(process.env.SIMULATOR_ENABLED, !isTest),
     demoInitEnabled: parseBool(process.env.DEMO_INIT_ENABLED, !isTest),
-    intervalMs: Number(process.env.SIMULATOR_INTERVAL_MS ?? 3000),
+    // Default 2500ms provides margin to meet the <= 3s delivery assignment target
+    intervalMs: Number(process.env.SIMULATOR_INTERVAL_MS ?? 2500),
   };
 });

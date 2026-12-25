@@ -3,7 +3,7 @@
 Base URL (local development): `http://localhost:3000/api`
 Interactive OpenAPI / Swagger UI: `http://localhost:3000/api/docs`
 
-> **Phase P3 Status:** Health, authentication, matches, ball history replay, and admin simulation endpoints are **implemented**. WebSockets (`/ws`), predictions, leaderboard, fan chat, and Gemini AI Q&A are **planned** for subsequent phases.
+> **Phase P4 Status:** Health, authentication, matches, ball history replay, admin simulation, and **native WebSocket broadcasting + ordered reconnect replay (`/ws`)** are **implemented**. Predictions, leaderboard, fan chat, and Gemini AI Q&A are **planned** for subsequent phases.
 
 ## Endpoint Summary
 
@@ -17,7 +17,7 @@ Interactive OpenAPI / Swagger UI: `http://localhost:3000/api/docs`
 | `GET` | `/api/matches/:id` | Public | **Implemented (P3 — supporting)** |
 | `GET` | `/api/matches/:id/balls?since=<seq>` | Public | **Implemented (P3)** |
 | `POST` | `/api/matches/:id/simulate` | Bearer (`ADMIN` only) | **Implemented (P3)** |
-| `WS` | `/ws?matchId=<id>&since=<seq>` | Optional / Token | Planned (P4) |
+| `WS` | `/ws?matchId=<id>&since=<seq>` | Public (native RFC 6455) | **Implemented (P4)** |
 | `POST` | `/api/matches/:id/predictions` | Bearer (`FAN` only) | Planned (P5) |
 | `GET` | `/api/matches/:id/leaderboard` | Public | Planned (P5) |
 | `POST` | `/api/matches/:id/chat` | Bearer (authenticated) | Planned (P6) |
@@ -144,10 +144,49 @@ Triggers one additional simulated delivery using the same canonical transactiona
 }
 ```
 
+### `WS /ws?matchId=<id>&since=<seq>` *(Implemented — Native RFC 6455, no Socket.IO)*
+Attached directly to the NestJS HTTP server on the same port (no `/api` prefix). Supports `wss://` automatically behind TLS termination.
+
+**Query Parameters:**
+- `matchId` *(required)*: Match public ID (e.g. `demo`). Duplicates/invalid formats → HTTP `400`; unknown match → HTTP `404`.
+- `since` *(optional, default `0`)*: Non-negative safe integer replay cursor. Negative, decimal, malformed, duplicate, or future (`since > latestSeq`) values → HTTP `400`.
+- Browser `Origin` header is validated against `CORS_ORIGINS` (`403` if disallowed). Non-browser native clients with no `Origin` header are allowed.
+- Invalid paths (e.g. `/api/ws`, `/ws/`) → HTTP `404`.
+
+**Ball Event Payload (exact flat JSON, top-level integer `seq`):**
+```json
+{
+  "type": "ball",
+  "id": "<uuid>",
+  "matchId": "demo",
+  "cycleNumber": 1,
+  "inningsNumber": 1,
+  "seq": 25,
+  "overNumber": 3,
+  "deliveryInOver": 6,
+  "overs": "4.0",
+  "batterId": "<uuid>",
+  "batterName": "Aarav Sharma",
+  "bowlerId": "<uuid>",
+  "bowlerName": "Lachlan Price",
+  "outcome": "FOUR",
+  "batterRuns": 4,
+  "extraRuns": 0,
+  "totalRuns": 4,
+  "isLegal": true,
+  "isWicket": false,
+  "scoreAfter": 40,
+  "wicketsAfter": 1,
+  "legalBallsAfter": 24,
+  "createdAt": "2026-12-25T10:00:00.000Z"
+}
+```
+- Replays every persisted delivery with `seq > since` in ascending order before transitioning atomically to live broadcasts.
+- Does not accept client-to-server commands or ball events (closed with `1008`).
+
 ---
 
 ## Planned Endpoints (Not Implemented Yet)
-- `WS /ws?matchId=<id>&since=<seq>` — Native WebSocket streaming & replay (`{ type: "ball", seq, ... }`).
 - `POST /api/matches/:id/predictions` (`FAN` only) — `{ innings, over, bucket: "0-5" | "6-10" | "11+" }`.
 - `GET /api/matches/:id/leaderboard` (Public) — Ranked prediction leaderboard.
 - `POST /api/matches/:id/chat` (Authenticated) — `{ text }`; abusive messages return HTTP `422`.

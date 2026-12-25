@@ -21,7 +21,7 @@ describe('SimulatorSchedulerService', () => {
     const processNextDelivery = jest.fn().mockImplementation(() => pendingDelivery);
     const ensureInitialized = jest.fn().mockResolvedValue(undefined);
     const configService = {
-      getOrThrow: () => ({ enabled: true, demoInitEnabled: true, intervalMs: 3000 }),
+      getOrThrow: () => ({ enabled: true, demoInitEnabled: true, intervalMs: 2500 }),
     } as unknown as ConfigService;
 
     const scheduler = new SimulatorSchedulerService(
@@ -35,9 +35,9 @@ describe('SimulatorSchedulerService', () => {
     expect(scheduler.isRunning()).toBe(true);
 
     // Trigger first tick, leave it hanging while two more intervals fire
-    jest.advanceTimersByTime(3000);
-    jest.advanceTimersByTime(3000);
-    jest.advanceTimersByTime(3000);
+    jest.advanceTimersByTime(2500);
+    jest.advanceTimersByTime(2500);
+    jest.advanceTimersByTime(2500);
     expect(processNextDelivery).toHaveBeenCalledTimes(1);
 
     resolveDelivery();

@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { MoreThan, Repository } from 'typeorm';
+import { And, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
 import {
   calculateCurrentRunRate,
   calculateRequiredRunRate,
@@ -160,5 +160,39 @@ export class MatchesService {
     return {
       balls: balls.map(toBallDto),
     };
+  }
+
+  async getMatchLastSeq(matchId: string): Promise<number | null> {
+    const match = await this.matchRepository.findOne({
+      where: { id: matchId },
+      select: { id: true, lastSeq: true },
+    });
+    if (!match) {
+      return null;
+    }
+    return Number(match.lastSeq);
+  }
+
+  async getBallsInRange(
+    matchId: string,
+    afterSeq: number,
+    upToSeq: number,
+    limit: number,
+  ): Promise<BallDto[]> {
+    if (afterSeq >= upToSeq) {
+      return [];
+    }
+
+    const balls = await this.ballRepository.find({
+      where: {
+        matchId,
+        seq: And(MoreThan(afterSeq), LessThanOrEqual(upToSeq)),
+      },
+      relations: { batter: true, bowler: true },
+      order: { seq: 'ASC' },
+      take: limit,
+    });
+
+    return balls.map(toBallDto);
   }
 }

@@ -164,12 +164,53 @@ export class EnvironmentVariables {
   DEMO_INIT_ENABLED?: boolean;
 
   @Transform(({ value }: { value: unknown }) =>
-    value === undefined || value === '' ? 3000 : Number(value),
+    value === undefined || value === '' ? 2500 : Number(value),
   )
   @IsInt()
   @Min(100)
   @Max(60000)
-  SIMULATOR_INTERVAL_MS: number = 3000;
+  SIMULATOR_INTERVAL_MS: number = 2500;
+
+  // Phase P4: Native WebSocket Realtime Server
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 30000 : Number(value),
+  )
+  @IsInt()
+  @Min(100)
+  @Max(300000)
+  WS_HEARTBEAT_INTERVAL_MS: number = 30000;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 200 : Number(value),
+  )
+  @IsInt()
+  @Min(1)
+  @Max(10000)
+  WS_MAX_CONNECTIONS: number = 200;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 4096 : Number(value),
+  )
+  @IsInt()
+  @Min(128)
+  @Max(1048576)
+  WS_MAX_PAYLOAD_BYTES: number = 4096;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 1048576 : Number(value),
+  )
+  @IsInt()
+  @Min(4096)
+  @Max(16777216)
+  WS_MAX_BUFFERED_BYTES: number = 1048576;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 200 : Number(value),
+  )
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  WS_REPLAY_BATCH_SIZE: number = 200;
 
   // Optional until Phase P5 (Gemini AI Integration)
   @IsOptional()

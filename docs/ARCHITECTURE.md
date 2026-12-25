@@ -1,6 +1,6 @@
 # Krikbuzz Live — Architecture Overview
 
-> **Status:** Phase P1 (Foundation), Phase P2 (Backend Auth & RBAC), and Phase P3 (Cricket Match Engine, Persistent Ball History & Automatic Simulator) are implemented. WebSockets, predictions, leaderboard, fan chat, Gemini AI integration, and frontend match centre UI are **planned** for subsequent phases.
+> **Status:** Phases P1–P4 (Foundation, Auth/RBAC, Match Engine & Simulator, and Native WebSocket Broadcasting & Ordered Replay) are implemented. Predictions, leaderboard, fan chat, Gemini AI integration, and full frontend match centre UI are **planned** for subsequent phases.
 
 ## 1. Architectural Style: Modular Monolith
 
@@ -46,7 +46,15 @@ flowchart LR
   - **Simplified simulator rules:** no leg-byes/byes, no run-outs/stumpings on free hits or wides, no super overs on ties, no DRS/powerplay restrictions, fixed fictional 11-player India & Australia squads, and weighted random delivery generation.
   - Canonical transactional processor (`DeliveryProcessorService.processNextDelivery`) acquires a `FOR UPDATE` pessimistic lock on `matches`, persists the ball, updates innings/match totals, handles innings/cycle transitions, commits, and **only after commit** publishes a typed `BallCommittedEvent` through `BallEventBusService`.
   - **Post-commit ordering contract:** `BallEventBusService` tracks `lastPublishedSeq` per `matchId` and buffers ahead-of-order commits until gaps close, guaranteeing ascending `seq` delivery to future P4 WebSocket and P7 Gemini subscribers.
-  - **Automatic single-instance scheduler:** `SimulatorSchedulerService` waits for idempotent advisory-locked demo initialization (`DemoMatchInitializerService`), ticks every `SIMULATOR_INTERVAL_MS` (default `3000ms`), prevents overlapping executions, handles transient DB failures safely, and stops cleanly on shutdown.
+  - **Automatic single-instance scheduler:** `SimulatorSchedulerService` waits for idempotent advisory-locked demo initialization (`DemoMatchInitializerService`), ticks every `SIMULATOR_INTERVAL_MS` (default `2500ms` to provide margin under the 3s delivery cadence), prevents overlapping executions, handles transient DB failures safely, and stops cleanly on shutdown.
+- Native WebSocket Realtime Layer (Phase P4 — *Implemented*):
+  - Native `ws` server attached to the existing NestJS HTTP server at exact path `/ws` (no `/api` prefix, same port, WSS via platform TLS termination).
+  - **Race-safe replay-to-live handoff:** (1) register connection in `REPLAYING` state and begin buffering incoming committed events; (2) capture PostgreSQL high-water mark `H`; (3) stream `(since, H]` in bounded batches (`WS_REPLAY_BATCH_SIZE`, default `200`); (4) drain buffered events in ascending `seq` order, recovering any gaps from PostgreSQL and ignoring duplicates `<= lastSentSeq`; (5) transition atomically to `LIVE`.
+  - **Live broadcast efficiency:** serializes each committed ball once and sends to all `LIVE` connections in that match's room without per-client DB queries.
+  - **Heartbeat & backpressure:** periodic ping/pong (`WS_HEARTBEAT_INTERVAL_MS`, default `30000ms`), terminates stale sockets, enforces `WS_MAX_CONNECTIONS`, `WS_MAX_PAYLOAD_BYTES`, and `WS_MAX_BUFFERED_BYTES` (closes slow consumers cleanly with `1013`).
+  - **Future event extensibility:** `broadcastMatchEvent()` supports `prediction_settled`, `leaderboard`, `chat`, `commentary`, and `innings_summary` without advancing ball `lastSentSeq`.
+  - **Frontend infrastructure:** `websocketClient.ts` + `useMatchSocket.ts` manage native WebSocket lifecycle, strict JSON validation, duplicate suppression, gap detection, bounded exponential backoff with jitter, StrictMode/unmount cleanup, and stale-callback rejection via generation tokens.
+  - **Multi-instance scaling (Future):** Current implementation runs single-instance in-memory rooms and event bus. Horizontal scaling across replicas will require Redis Pub/Sub plus distributed scheduler leader election.
   - **Single-instance scaling limitation:** Scheduler leadership is single-instance only. Multi-replica deployments must add distributed leader election (e.g. PostgreSQL session advisory lock) so only one replica emits scheduled deliveries.
   - **Future prediction boundary (P5):** Future prediction locking must acquire the same `matches` row lock (`FOR UPDATE`) used by `DeliveryProcessorService`. The first delivery of an over (including an illegal delivery) marks the start of that over (`over_number`, `delivery_in_over = 1`) and closes predictions for that over.
 - Authentication & Authorization (Phase P2 — *Implemented*):
