@@ -19,6 +19,7 @@ interface FanChatPanelProps {
   messages: readonly ChatMessage[];
   nextCursor: string | null;
   isLoading: boolean;
+  isOffline?: boolean;
   onMergeMessages: (incoming: ChatMessage[], nextCursor?: string | null) => void;
 }
 
@@ -27,6 +28,7 @@ export function FanChatPanel({
   messages,
   nextCursor,
   isLoading,
+  isOffline = false,
   onMergeMessages,
 }: FanChatPanelProps) {
   const { user, token, isAuthenticated, handleUnauthorized } = useAuth();
@@ -75,6 +77,10 @@ export function FanChatPanel({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isOffline) {
+      setErrorMsg('You are offline. Reconnect to send chat messages.');
+      return;
+    }
     const trimmed = text.trim();
     if (!trimmed) {
       setErrorMsg('Please enter a message before sending.');
@@ -212,15 +218,16 @@ export function FanChatPanel({
               type="text"
               value={text}
               maxLength={MAX_CHAT_LENGTH}
+              disabled={isOffline}
               onChange={(e) => setText(e.target.value)}
-              placeholder="Say something about the match..."
-              className="min-w-0 flex-1 rounded-lg border border-[var(--kb-border)] bg-[var(--kb-bg)] px-3 py-2 text-sm text-[var(--kb-text)] placeholder-slate-500 focus:border-[var(--kb-accent)]"
+              placeholder={isOffline ? 'Offline — reconnect to chat...' : 'Say something about the match...'}
+              className="min-w-0 flex-1 rounded-lg border border-[var(--kb-border)] bg-[var(--kb-bg)] px-3 py-2 text-sm text-[var(--kb-text)] placeholder-slate-500 focus:border-[var(--kb-accent)] disabled:opacity-60"
             />
             <Button
               type="primary"
               htmlType="submit"
               loading={isSending}
-              disabled={isSending || cooldownSeconds > 0 || text.trim().length === 0}
+              disabled={isOffline || isSending || cooldownSeconds > 0 || text.trim().length === 0}
               icon={<Send className="h-3.5 w-3.5" aria-hidden="true" />}
               aria-label="Send chat message"
             >
@@ -228,7 +235,13 @@ export function FanChatPanel({
             </Button>
           </div>
           <div className="flex justify-between text-[10px] text-[var(--kb-text-muted)]">
-            <span>{isSending ? 'Moderating & sending...' : 'Abusive messages are blocked.'}</span>
+            <span>
+              {isOffline
+                ? 'Offline — sending is paused until you reconnect.'
+                : isSending
+                  ? 'Moderating & sending...'
+                  : 'Abusive messages are blocked.'}
+            </span>
             <span className="tabular-nums">
               {text.length}/{MAX_CHAT_LENGTH}
             </span>

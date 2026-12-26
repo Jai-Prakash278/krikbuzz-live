@@ -1,4 +1,4 @@
-import { Wifi, WifiOff, Loader2, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Loader2, RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import type { ConnectionStatus } from '../../types/realtime';
 
 interface ConnectionStatusBadgeProps {
@@ -16,6 +16,7 @@ export function ConnectionStatusBadge({
 }: ConnectionStatusBadgeProps) {
   const effectiveStatus: ConnectionStatus =
     hasGap && status === 'connected' ? 'reconnecting' : status;
+
   const config: Record<
     ConnectionStatus,
     { label: string; classes: string; icon: React.ReactNode; liveDot?: boolean }
@@ -36,6 +37,16 @@ export function ConnectionStatusBadge({
       classes: 'border-amber-500/40 bg-amber-500/15 text-amber-200',
       icon: <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />,
     },
+    stale: {
+      label: 'Stale',
+      classes: 'border-orange-500/45 bg-orange-500/15 text-orange-200',
+      icon: <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />,
+    },
+    offline: {
+      label: 'Offline',
+      classes: 'border-red-500/45 bg-red-500/15 text-red-300',
+      icon: <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />,
+    },
     disconnected: {
       label: 'Disconnected',
       classes: 'border-red-500/40 bg-red-500/15 text-red-300',
@@ -44,6 +55,11 @@ export function ConnectionStatusBadge({
   };
 
   const current = config[effectiveStatus];
+  const showRetry =
+    Boolean(onRetry) &&
+    (effectiveStatus === 'disconnected' ||
+      effectiveStatus === 'offline' ||
+      effectiveStatus === 'stale');
 
   return (
     <div
@@ -52,6 +68,7 @@ export function ConnectionStatusBadge({
       className="inline-flex items-center gap-1.5"
     >
       <span
+        data-connection-status={effectiveStatus}
         className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold tracking-wide ${current.classes}`}
       >
         {current.liveDot ? (
@@ -64,7 +81,7 @@ export function ConnectionStatusBadge({
         )}
         <span>{compact ? current.label : `Feed: ${current.label}`}</span>
       </span>
-      {status === 'disconnected' && onRetry ? (
+      {showRetry ? (
         <button
           type="button"
           onClick={onRetry}

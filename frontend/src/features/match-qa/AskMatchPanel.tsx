@@ -25,9 +25,10 @@ interface QaEntry {
 
 interface AskMatchPanelProps {
   matchId: string;
+  isOffline?: boolean;
 }
 
-export function AskMatchPanel({ matchId }: AskMatchPanelProps) {
+export function AskMatchPanel({ matchId, isOffline = false }: AskMatchPanelProps) {
   const { token, isAuthenticated, handleUnauthorized } = useAuth();
   const [question, setQuestion] = useState('');
   const [isAsking, setIsAsking] = useState(false);
@@ -35,6 +36,10 @@ export function AskMatchPanel({ matchId }: AskMatchPanelProps) {
   const [history, setHistory] = useState<QaEntry[]>([]);
 
   const submitQuestion = async (rawQuestion: string) => {
+    if (isOffline) {
+      setErrorMsg('You are offline. Reconnect to ask the match assistant.');
+      return;
+    }
     const trimmed = rawQuestion.trim();
     if (!trimmed) {
       setErrorMsg('Please enter a question about the match.');
@@ -103,7 +108,7 @@ export function AskMatchPanel({ matchId }: AskMatchPanelProps) {
               <button
                 key={q}
                 type="button"
-                disabled={isAsking}
+                disabled={isOffline || isAsking}
                 onClick={() => void submitQuestion(q)}
                 className="rounded-full border border-[var(--kb-border)] bg-[var(--kb-bg)] px-2.5 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:border-[var(--kb-ai)] hover:text-violet-200 disabled:opacity-50"
               >
@@ -111,6 +116,15 @@ export function AskMatchPanel({ matchId }: AskMatchPanelProps) {
               </button>
             ))}
           </div>
+
+          {isOffline ? (
+            <Alert
+              type="warning"
+              showIcon
+              title="You are offline. Reconnect to ask questions."
+              role="status"
+            />
+          ) : null}
 
           <form
             onSubmit={(e) => {
@@ -128,15 +142,16 @@ export function AskMatchPanel({ matchId }: AskMatchPanelProps) {
                 type="text"
                 value={question}
                 maxLength={MAX_QUESTION_LENGTH}
+                disabled={isOffline}
                 onChange={(e) => setQuestion(e.target.value)}
-                placeholder="Ask about score, run rate, overs..."
-                className="min-w-0 flex-1 rounded-lg border border-[var(--kb-border)] bg-[var(--kb-bg)] px-3 py-2 text-sm text-[var(--kb-text)] placeholder-slate-500 focus:border-[var(--kb-ai)]"
+                placeholder={isOffline ? 'Offline — reconnect to ask...' : 'Ask about score, run rate, overs...'}
+                className="min-w-0 flex-1 rounded-lg border border-[var(--kb-border)] bg-[var(--kb-bg)] px-3 py-2 text-sm text-[var(--kb-text)] placeholder-slate-500 focus:border-[var(--kb-ai)] disabled:opacity-60"
               />
               <Button
                 type="primary"
                 htmlType="submit"
                 loading={isAsking}
-                disabled={isAsking || question.trim().length === 0}
+                disabled={isOffline || isAsking || question.trim().length === 0}
                 icon={<Send className="h-3.5 w-3.5" aria-hidden="true" />}
                 aria-label="Submit question"
               >

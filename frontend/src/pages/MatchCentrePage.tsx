@@ -73,6 +73,7 @@ export function MatchCentrePage() {
   // Single unified activeTab state: on desktop, predict/chat live in the sidebar so fallback to commentary
   const [activeTab, setActiveTab] = useState<MatchTab>('commentary');
   const [announcement, setAnnouncement] = useState<string>('');
+  const [postSyncTick, setPostSyncTick] = useState<number>(0);
 
   const cycleBallsRef = useRef(state.cycleBalls);
   cycleBallsRef.current = state.cycleBalls;
@@ -84,6 +85,8 @@ export function MatchCentrePage() {
   activeMatchIdRef.current = matchId;
   const lastDesyncRecoveryMsRef = useRef<number>(0);
   const reconnectNowRef = useRef<() => void>(() => {});
+  const syncWithServerSeqRef = useRef<(serverLatestSeq: number) => void>(() => {});
+  const needsPostSyncRefreshRef = useRef<boolean>(false);
 
   const requestDesyncRecovery = useCallback(() => {
     const now = Date.now();
@@ -249,9 +252,13 @@ export function MatchCentrePage() {
       .catch(() => {});
     void fetchMatchById(matchId)
       .then((summary) => {
-        if (activeMatchIdRef.current === matchId) {
+        if (activeMatchIdRef.current !== matchId) return;
+        if (summary.latestSeq > lastSeqRef.current) {
+          needsPostSyncRefreshRef.current = true;
+        } else {
           dispatch({ type: 'REFRESH_SUMMARY', match: summary });
         }
+        syncWithServerSeqRef.current(summary.latestSeq);
       })
       .catch(() => {});
     void queryClient.invalidateQueries({ queryKey: ['myPredictions', matchId] });
@@ -264,10 +271,46 @@ export function MatchCentrePage() {
     refreshPredictionWindow,
   ]);
 
-  const { status: connectionStatus, hasGap, reconnectNow } = useMatchSocket({
+  const handleSynced = useCallback(() => {
+    if (!needsPostSyncRefreshRef.current) return;
+    needsPostSyncRefreshRef.current = false;
+    setPostSyncTick((t) => t + 1);
+  }, []);
+
+  useEffect(() => {
+    if (postSyncTick === 0) return;
+    void refreshPredictionWindow();
+    void refreshLeaderboard();
+    void recoverCommentary();
+    void fetchChatHistory(matchId, { limit: 50 })
+      .then((res) => {
+        if (activeMatchIdRef.current === matchId) {
+          mergeChat(res.messages);
+        }
+      })
+      .catch(() => {});
+    void queryClient.invalidateQueries({ queryKey: ['myPredictions', matchId] });
+  }, [
+    postSyncTick,
+    matchId,
+    mergeChat,
+    queryClient,
+    recoverCommentary,
+    refreshLeaderboard,
+    refreshPredictionWindow,
+  ]);
+
+  const {
+    status: connectionStatus,
+    hasGap,
+    reconnectNow,
+    syncWithServerSeq,
+  } = useMatchSocket({
     matchId: socketInitialSince !== null ? matchId : null,
     initialSince: socketInitialSince ?? 0,
     enabled: socketInitialSince !== null,
+    isMatchLive: state.match?.status === 'LIVE',
+    deferLiveUntilSynced: true,
     onBall: (event) => {
       dispatch({ type: 'APPLY_BALL', event });
       if (event.isWicket) {
@@ -311,8 +354,10 @@ export function MatchCentrePage() {
       mergeChat([event.message]);
     },
     onReconnect: handleReconnect,
+    onSynced: handleSynced,
   });
   reconnectNowRef.current = reconnectNow;
+  syncWithServerSeqRef.current = syncWithServerSeq;
 
   const latestBall =
     state.cycleBalls.length > 0
@@ -344,8 +389,14 @@ export function MatchCentrePage() {
       : activeTab;
   const tabList = isDesktop ? DESKTOP_TABS : MOBILE_TABS;
 
+  const isOffline = connectionStatus === 'offline';
+
   return (
-    <AppLayout connectionStatus={connectionStatus} onRetryConnection={reconnectNow}>
+    <AppLayout
+      connectionStatus={connectionStatus}
+      hasGap={hasGap}
+      onRetryConnection={reconnectNow}
+    >
       {/* Polite screen-reader region reserved for wickets/milestones only */}
       <div role="status" aria-live="polite" className="sr-only">
         {announcement}
@@ -441,7 +492,7 @@ export function MatchCentrePage() {
 
               {effectivePrimaryTab === 'ask' ? (
                 <div id="match-panel-ask" role="tabpanel" aria-labelledby="match-tab-ask">
-                  <AskMatchPanel matchId={state.match.id} />
+                  <AskMatchPanel matchId={state.match.id} isOffline={isOffline} />
                 </div>
               ) : null}
 
@@ -456,6 +507,7 @@ export function MatchCentrePage() {
                     matchId={state.match.id}
                     currentCycle={state.match.currentCycle}
                     predictionWindow={state.predictionWindow}
+                    isOffline={isOffline}
                     onRefreshWindow={() => void refreshPredictionWindow()}
                   />
                   <LeaderboardPanel
@@ -472,6 +524,7 @@ export function MatchCentrePage() {
                     messages={chatMessages}
                     nextCursor={chatNextCursor}
                     isLoading={chatLoading}
+                    isOffline={isOffline}
                     onMergeMessages={mergeChat}
                   />
                 </div>
@@ -484,6 +537,7 @@ export function MatchCentrePage() {
                   matchId={state.match.id}
                   currentCycle={state.match.currentCycle}
                   predictionWindow={state.predictionWindow}
+                  isOffline={isOffline}
                   onRefreshWindow={() => void refreshPredictionWindow()}
                 />
                 <LeaderboardPanel
@@ -495,6 +549,7 @@ export function MatchCentrePage() {
                   messages={chatMessages}
                   nextCursor={chatNextCursor}
                   isLoading={chatLoading}
+                  isOffline={isOffline}
                   onMergeMessages={mergeChat}
                 />
               </aside>

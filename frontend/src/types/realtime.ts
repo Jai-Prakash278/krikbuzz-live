@@ -6,6 +6,8 @@ export type ConnectionStatus =
   | 'connecting'
   | 'connected'
   | 'reconnecting'
+  | 'stale'
+  | 'offline'
   | 'disconnected';
 
 export type DeliveryOutcome =

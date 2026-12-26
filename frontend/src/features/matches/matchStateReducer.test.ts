@@ -317,4 +317,98 @@ describe('liveMatchReducer', () => {
     expect(added?.commentarySource).toBe('TEMPLATE');
     expect(added?.commentaryStatus).toBe('PENDING');
   });
+
+  it('does not let REFRESH_SUMMARY advance lastSeq or wipe cycleBalls ahead of ordered WebSocket replay across cycle/innings transitions', () => {
+    // Offline at seq=2087, Cycle 9, Innings 2
+    let state = liveMatchReducer(initialLiveMatchState, {
+      type: 'INIT_FROM_REST',
+      match: makeMatch({
+        currentCycle: 9,
+        currentInningsNumber: 2,
+        battingTeamShortName: 'AUS',
+        bowlingTeamShortName: 'IND',
+        score: 137,
+        wickets: 4,
+        latestSeq: 2087,
+      }),
+      balls: [
+        makeBallRecord({
+          cycleNumber: 9,
+          inningsNumber: 1,
+          seq: 2000,
+          scoreAfter: 160,
+          wicketsAfter: 6,
+          legalBallsAfter: 120,
+        }),
+        makeBallRecord({
+          cycleNumber: 9,
+          inningsNumber: 2,
+          seq: 2087,
+          scoreAfter: 137,
+          wicketsAfter: 4,
+          legalBallsAfter: 90,
+        }),
+      ],
+    });
+
+    // REST summary arrives early with Cycle 10, latestSeq=2090 while WS is still replaying from 2087
+    state = liveMatchReducer(state, {
+      type: 'REFRESH_SUMMARY',
+      match: makeMatch({
+        currentCycle: 10,
+        currentInningsNumber: 1,
+        score: 11,
+        wickets: 0,
+        latestSeq: 2090,
+      }),
+    });
+
+    // Must preserve cursor=2087 and Cycle 9 balls until WS replays 2088..2090
+    expect(state.lastSeq).toBe(2087);
+    expect(state.match?.currentCycle).toBe(9);
+    expect(state.cycleBalls).toHaveLength(2);
+
+    // Ordered replay delivers final ball of Cycle 9 then first two balls of Cycle 10
+    state = liveMatchReducer(state, {
+      type: 'APPLY_BALL',
+      event: makeBallEvent({
+        cycleNumber: 9,
+        inningsNumber: 2,
+        seq: 2088,
+        scoreAfter: 161,
+        wicketsAfter: 4,
+        legalBallsAfter: 91,
+        overs: '15.1',
+      }),
+    });
+    state = liveMatchReducer(state, {
+      type: 'APPLY_BALL',
+      event: makeBallEvent({
+        cycleNumber: 10,
+        inningsNumber: 1,
+        seq: 2089,
+        scoreAfter: 5,
+        wicketsAfter: 0,
+        legalBallsAfter: 1,
+        overs: '0.1',
+      }),
+    });
+    state = liveMatchReducer(state, {
+      type: 'APPLY_BALL',
+      event: makeBallEvent({
+        cycleNumber: 10,
+        inningsNumber: 1,
+        seq: 2090,
+        scoreAfter: 11,
+        wicketsAfter: 0,
+        legalBallsAfter: 2,
+        overs: '0.2',
+      }),
+    });
+
+    expect(state.lastSeq).toBe(2090);
+    expect(state.match?.currentCycle).toBe(10);
+    expect(state.match?.score).toBe(11);
+    expect(state.cycleBalls.map((b) => b.seq)).toStrictEqual([2089, 2090]);
+  });
 });

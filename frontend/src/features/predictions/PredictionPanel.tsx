@@ -25,6 +25,7 @@ interface PredictionPanelProps {
   matchId: string;
   currentCycle: number;
   predictionWindow: PredictionWindow | null;
+  isOffline?: boolean;
   onRefreshWindow: () => void;
 }
 
@@ -65,6 +66,7 @@ export function PredictionPanel({
   matchId,
   currentCycle,
   predictionWindow,
+  isOffline = false,
   onRefreshWindow,
 }: PredictionPanelProps) {
   const { user, token, isAuthenticated, isAdmin, handleUnauthorized } = useAuth();
@@ -100,6 +102,9 @@ export function PredictionPanel({
 
   const submitMutation = useMutation({
     mutationFn: async () => {
+      if (isOffline) {
+        throw new Error('You are offline. Reconnect to submit a prediction.');
+      }
       if (!token || !predictionWindow || targetInnings === null || targetOver === null) {
         throw new Error('Prediction window is closed.');
       }
@@ -256,6 +261,14 @@ export function PredictionPanel({
                 </div>
               </fieldset>
 
+              {isOffline ? (
+                <Alert
+                  type="warning"
+                  showIcon
+                  title="You are offline. Reconnect to submit predictions."
+                  role="status"
+                />
+              ) : null}
               {submitError ? (
                 <Alert type="error" showIcon title={submitError} role="alert" />
               ) : null}
@@ -267,10 +280,10 @@ export function PredictionPanel({
                 type="primary"
                 block
                 loading={submitMutation.isPending}
-                disabled={submitMutation.isPending}
+                disabled={isOffline || submitMutation.isPending}
                 onClick={() => submitMutation.mutate()}
               >
-                Submit prediction ({selectedBucket} runs)
+                {isOffline ? 'Offline — reconnect to predict' : `Submit prediction (${selectedBucket} runs)`}
               </Button>
             </div>
           )}

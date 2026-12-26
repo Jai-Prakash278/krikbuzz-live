@@ -312,4 +312,55 @@ describe('Match Centre Panels', () => {
     await user.click(screen.getByRole('button', { name: /submit question/i }));
     expect(await screen.findByText(/wait 42s/i)).toBeInTheDocument();
   });
+
+  it('disables prediction, chat, and ask submissions when offline', async () => {
+    window.localStorage.setItem('krikbuzz_live_token', 'tok');
+    vi.spyOn(authService, 'fetchCurrentUser').mockResolvedValue({
+      id: 'u1',
+      name: 'Alice',
+      email: 'alice@example.com',
+      role: 'FAN',
+    });
+    vi.spyOn(predictionsService, 'fetchMyPredictions').mockResolvedValue({
+      matchId: 'demo',
+      cycleNumber: 1,
+      predictions: [],
+    });
+
+    wrap(
+      <>
+        <PredictionPanel
+          matchId="demo"
+          currentCycle={1}
+          isOffline
+          predictionWindow={{
+            matchId: 'demo',
+            cycleNumber: 1,
+            innings: 1,
+            over: 2,
+            isOpen: true,
+            allowedBuckets: ['0-5', '6-10', '11+'],
+          }}
+          onRefreshWindow={() => {}}
+        />
+        <FanChatPanel
+          matchId="demo"
+          isOffline
+          messages={[]}
+          nextCursor={null}
+          isLoading={false}
+          onMergeMessages={() => {}}
+        />
+        <AskMatchPanel matchId="demo" isOffline />
+      </>,
+    );
+
+    expect(
+      await screen.findByRole('button', { name: /offline — reconnect to predict/i }),
+    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: /send chat message/i })).toBeDisabled();
+    expect(screen.getByLabelText(/write a fan chat message/i)).toBeDisabled();
+    expect(screen.getByRole('button', { name: /submit question/i })).toBeDisabled();
+    expect(screen.getByLabelText(/ask a question about the match/i)).toBeDisabled();
+  });
 });

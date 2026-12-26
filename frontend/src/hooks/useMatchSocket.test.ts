@@ -88,12 +88,31 @@ describe('websocketClient helpers', () => {
 });
 
 describe('useMatchSocket', () => {
+  const originalOnLineDescriptor = Object.getOwnPropertyDescriptor(
+    navigator,
+    'onLine',
+  );
+
+  const setNavigatorOnLine = (value: boolean) => {
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      get: () => value,
+    });
+  };
+
   beforeEach(() => {
     vi.useFakeTimers();
+    setNavigatorOnLine(true);
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    if (originalOnLineDescriptor) {
+      Object.defineProperty(navigator, 'onLine', originalOnLineDescriptor);
+    } else {
+      setNavigatorOnLine(true);
+    }
+    vi.restoreAllMocks();
   });
 
   it('handles ordered balls, suppresses duplicates, detects gaps, and reconnects from last applied seq', () => {
@@ -396,5 +415,318 @@ describe('useMatchSocket', () => {
 
     expect(receivedSeqs).toStrictEqual([7]);
     expect(result.current.lastSeq).toBe(0);
+  });
+
+  it('transitions to offline immediately when browser offline fires while WS remains OPEN, stops retries, and reconnects on online', () => {
+    const sockets: FakeWebSocket[] = [];
+    const received: number[] = [];
+    let reconnectCalls = 0;
+    let syncedCalls = 0;
+
+    const { result, unmount } = renderHook(() =>
+      useMatchSocket({
+        matchId: 'demo',
+        initialSince: 10,
+        baseUrl: 'ws://localhost:3000/ws',
+        deferLiveUntilSynced: true,
+        onBall: (evt) => {
+          received.push(evt.seq);
+        },
+        onReconnect: () => {
+          reconnectCalls += 1;
+        },
+        onSynced: () => {
+          syncedCalls += 1;
+        },
+        createSocket: (url) => {
+          const sock = new FakeWebSocket(url);
+          sockets.push(sock);
+          return sock as unknown as WebSocket;
+        },
+        randomFn: () => 0.5,
+      }),
+    );
+
+    act(() => {
+      sockets[0].simulateOpen();
+      sockets[0].simulateMessage(makeBall(11));
+    });
+    expect(result.current.status).toBe('connected');
+    expect(result.current.lastSeq).toBe(11);
+
+    // Windows loses internet while socket readyState stays OPEN (no close frame received)
+    act(() => {
+      setNavigatorOnLine(false);
+      window.dispatchEvent(new Event('offline'));
+    });
+    expect(result.current.status).toBe('offline');
+    expect(sockets[0].closed).toBe(true);
+
+    // Advance time significantly: must NOT spam reconnect attempts while offline
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(sockets).toHaveLength(1);
+    expect(result.current.status).toBe('offline');
+
+    // Connectivity returns -> automatically opens single reconnect socket from last applied seq=11
+    act(() => {
+      setNavigatorOnLine(true);
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(sockets).toHaveLength(2);
+    expect(sockets[1].url).toBe('ws://localhost:3000/ws?matchId=demo&since=11');
+    expect(result.current.status).toBe('reconnecting');
+
+    // Handshake opens, stays reconnecting until replay reaches serverLatestSeq=13
+    act(() => {
+      sockets[1].simulateOpen();
+      result.current.syncWithServerSeq(13);
+    });
+    expect(reconnectCalls).toBe(1);
+    expect(result.current.status).toBe('reconnecting');
+
+    // Ordered replay with duplicate seq=11 ignored
+    act(() => {
+      sockets[1].simulateMessage(makeBall(11));
+      sockets[1].simulateMessage(makeBall(12));
+    });
+    expect(result.current.status).toBe('reconnecting');
+    expect(received).toStrictEqual([11, 12]);
+
+    act(() => {
+      sockets[1].simulateMessage(makeBall(13));
+    });
+    expect(received).toStrictEqual([11, 12, 13]);
+    expect(result.current.lastSeq).toBe(13);
+    expect(result.current.status).toBe('connected');
+    expect(syncedCalls).toBe(1);
+
+    unmount();
+  });
+
+  it('starts in offline state when navigator.onLine is false and connects once online fires', () => {
+    setNavigatorOnLine(false);
+    const sockets: FakeWebSocket[] = [];
+
+    const { result, unmount } = renderHook(() =>
+      useMatchSocket({
+        matchId: 'demo',
+        initialSince: 5,
+        baseUrl: 'ws://localhost:3000/ws',
+        createSocket: (url) => {
+          const sock = new FakeWebSocket(url);
+          sockets.push(sock);
+          return sock as unknown as WebSocket;
+        },
+      }),
+    );
+
+    expect(result.current.status).toBe('offline');
+    expect(sockets).toHaveLength(0);
+
+    act(() => {
+      setNavigatorOnLine(true);
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0].url).toBe('ws://localhost:3000/ws?matchId=demo&since=5');
+    expect(result.current.status).toBe('reconnecting');
+
+    unmount();
+    expect(sockets[0].closed).toBe(true);
+  });
+
+  it('detects stale silent connections after threshold, ignores non-ball keep-noise, avoids false positives at normal intervals, and skips stale check for completed matches', () => {
+    const sockets: FakeWebSocket[] = [];
+
+    const { result, rerender, unmount } = renderHook(
+      ({ isMatchLive }: { isMatchLive: boolean }) =>
+        useMatchSocket({
+          matchId: 'demo',
+          initialSince: 0,
+          baseUrl: 'ws://localhost:3000/ws',
+          isMatchLive,
+          staleTimeoutMs: 10_000,
+          createSocket: (url) => {
+            const sock = new FakeWebSocket(url);
+            sockets.push(sock);
+            return sock as unknown as WebSocket;
+          },
+        }),
+      { initialProps: { isMatchLive: true } },
+    );
+
+    act(() => {
+      sockets[0].simulateOpen();
+    });
+    expect(result.current.status).toBe('connected');
+
+    // Normal 2.5s delivery cadence never triggers stale
+    for (let seq = 1; seq <= 6; seq += 1) {
+      act(() => {
+        vi.advanceTimersByTime(2500);
+        sockets[0].simulateMessage(makeBall(seq));
+      });
+      expect(result.current.status).toBe('connected');
+    }
+
+    // Commentary / prediction_window events must NOT reset stale timer when ball stream stops
+    act(() => {
+      vi.advanceTimersByTime(6000);
+      sockets[0].simulateMessage({
+        type: 'commentary',
+        matchId: 'demo',
+        cycleNumber: 1,
+        seq: 6,
+        commentary: 'Late AI commentary',
+        source: 'AI',
+        updatedAt: '2026-12-25T10:00:20.000Z',
+      });
+      sockets[0].simulateMessage({
+        type: 'prediction_window',
+        matchId: 'demo',
+        cycleNumber: 1,
+        innings: 1,
+        over: 4,
+        isOpen: true,
+      });
+      vi.advanceTimersByTime(4000);
+    });
+    expect(result.current.status).toBe('stale');
+
+    // Recovering ball returns immediately to connected
+    act(() => {
+      sockets[0].simulateMessage(makeBall(7));
+    });
+    expect(result.current.status).toBe('connected');
+
+    // Completed match must never transition to stale during silence
+    rerender({ isMatchLive: false });
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(result.current.status).toBe('connected');
+
+    unmount();
+  });
+
+  it('prevents duplicate sockets on repeated online/offline transitions and cleans up listeners/timers on unmount', () => {
+    const addSpy = vi.spyOn(window, 'addEventListener');
+    const removeSpy = vi.spyOn(window, 'removeEventListener');
+    const sockets: FakeWebSocket[] = [];
+
+    const { result, unmount } = renderHook(() =>
+      useMatchSocket({
+        matchId: 'demo',
+        baseUrl: 'ws://localhost:3000/ws',
+        staleTimeoutMs: 10_000,
+        createSocket: (url) => {
+          const sock = new FakeWebSocket(url);
+          sockets.push(sock);
+          return sock as unknown as WebSocket;
+        },
+        randomFn: () => 0.5,
+      }),
+    );
+
+    expect(sockets).toHaveLength(1);
+    act(() => {
+      sockets[0].simulateOpen();
+    });
+
+    // Repeated online events while socket is OPEN must not create duplicate sockets
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(sockets).toHaveLength(1);
+
+    // Flapping offline/online/offline/online cleanly closes previous and keeps only one active socket
+    act(() => {
+      setNavigatorOnLine(false);
+      window.dispatchEvent(new Event('offline'));
+      window.dispatchEvent(new Event('offline'));
+    });
+    expect(result.current.status).toBe('offline');
+    expect(sockets[0].closed).toBe(true);
+
+    act(() => {
+      setNavigatorOnLine(true);
+      window.dispatchEvent(new Event('online'));
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(sockets).toHaveLength(2);
+    expect(sockets[1].closed).toBe(false);
+
+    unmount();
+    expect(sockets[1].closed).toBe(true);
+
+    const addedEvents = addSpy.mock.calls.map(([name]) => name);
+    const removedEvents = removeSpy.mock.calls.map(([name]) => name);
+    expect(addedEvents).toContain('offline');
+    expect(addedEvents).toContain('online');
+    expect(removedEvents).toContain('offline');
+    expect(removedEvents).toContain('online');
+
+    // Post-unmount events and timers must not create sockets
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(sockets).toHaveLength(2);
+  });
+
+  it('keeps gap recovery in reconnecting until all missing deliveries through gap target are replayed', () => {
+    const sockets: FakeWebSocket[] = [];
+    const received: number[] = [];
+
+    const { result, unmount } = renderHook(() =>
+      useMatchSocket({
+        matchId: 'demo',
+        baseUrl: 'ws://localhost:3000/ws',
+        onBall: (evt) => {
+          received.push(evt.seq);
+        },
+        createSocket: (url) => {
+          const sock = new FakeWebSocket(url);
+          sockets.push(sock);
+          return sock as unknown as WebSocket;
+        },
+        randomFn: () => 0.5,
+      }),
+    );
+
+    act(() => {
+      sockets[0].simulateOpen();
+      sockets[0].simulateMessage(makeBall(1));
+      sockets[0].simulateMessage(makeBall(4)); // gap: expected 2, saw 4
+    });
+    expect(result.current.hasGap).toBe(true);
+    expect(result.current.status).toBe('reconnecting');
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+      sockets[1].simulateOpen();
+    });
+    expect(result.current.status).toBe('reconnecting');
+    expect(result.current.hasGap).toBe(true);
+
+    act(() => {
+      sockets[1].simulateMessage(makeBall(2));
+      sockets[1].simulateMessage(makeBall(3));
+    });
+    // Still missing seq 4
+    expect(result.current.status).toBe('reconnecting');
+    expect(result.current.hasGap).toBe(true);
+
+    act(() => {
+      sockets[1].simulateMessage(makeBall(4));
+    });
+    expect(received).toStrictEqual([1, 2, 3, 4]);
+    expect(result.current.hasGap).toBe(false);
+    expect(result.current.status).toBe('connected');
+
+    unmount();
   });
 });

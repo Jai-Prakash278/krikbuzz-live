@@ -5,12 +5,14 @@ import { AppHeader } from './AppHeader';
 interface AppLayoutProps {
   children: ReactNode;
   connectionStatus?: ConnectionStatus;
+  hasGap?: boolean;
   onRetryConnection?: () => void;
 }
 
 export function AppLayout({
   children,
   connectionStatus,
+  hasGap = false,
   onRetryConnection,
 }: AppLayoutProps) {
   return (
@@ -20,6 +22,7 @@ export function AppLayout({
       </a>
       <AppHeader
         connectionStatus={connectionStatus}
+        hasGap={hasGap}
         onRetryConnection={onRetryConnection}
       />
       <main id="main-content" className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 sm:px-6 sm:py-6">

@@ -14,10 +14,15 @@ import { ConnectionStatusBadge } from '../common/ConnectionStatusBadge';
 
 interface AppHeaderProps {
   connectionStatus?: ConnectionStatus;
+  hasGap?: boolean;
   onRetryConnection?: () => void;
 }
 
-export function AppHeader({ connectionStatus, onRetryConnection }: AppHeaderProps) {
+export function AppHeader({
+  connectionStatus,
+  hasGap = false,
+  onRetryConnection,
+}: AppHeaderProps) {
   const { user, isAuthenticated, isAdmin, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -130,6 +135,7 @@ export function AppHeader({ connectionStatus, onRetryConnection }: AppHeaderProp
             <div className="hidden sm:block">
               <ConnectionStatusBadge
                 status={connectionStatus}
+                hasGap={hasGap}
                 onRetry={onRetryConnection}
                 compact
               />
@@ -140,11 +146,15 @@ export function AppHeader({ connectionStatus, onRetryConnection }: AppHeaderProp
             to="/match/demo"
             className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 no-underline ring-1 ring-emerald-500/30 md:hidden"
           >
-            <span
-              className="kb-live-pulse h-1.5 w-1.5 rounded-full bg-emerald-400"
-              aria-hidden="true"
-            />
-            Live
+            {!connectionStatus || (connectionStatus === 'connected' && !hasGap) ? (
+              <span
+                className="kb-live-pulse h-1.5 w-1.5 rounded-full bg-emerald-400"
+                aria-hidden="true"
+              />
+            ) : null}
+            {isDemoActive && connectionStatus && (connectionStatus !== 'connected' || hasGap)
+              ? 'Match'
+              : 'Live'}
           </Link>
 
           {isAuthenticated && user ? (

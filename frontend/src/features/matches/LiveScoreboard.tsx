@@ -35,10 +35,30 @@ export function LiveScoreboard({
   const ballsRemaining =
     targetRuns !== null ? Math.max(0, maxLegalBalls - match.legalBalls) : null;
 
-  const isStale =
+  const isFeedHealthy = connectionStatus === 'connected' && !hasGap;
+  const isOffline = connectionStatus === 'offline';
+  const isStaleStream = connectionStatus === 'stale';
+  const isDegraded =
     hasGap ||
+    isOffline ||
+    isStaleStream ||
     connectionStatus === 'disconnected' ||
     connectionStatus === 'reconnecting';
+
+  const bannerMessage = isOffline
+    ? 'You appear to be offline — showing last known score. Updates will resume automatically when your connection returns.'
+    : isStaleStream
+      ? 'Live feed appears stale (no recent ball updates) — score may be outdated.'
+      : hasGap || connectionStatus === 'reconnecting'
+        ? 'Reconnecting and syncing missed deliveries — showing last confirmed score.'
+        : 'Disconnected from live feed — score may be outdated.';
+
+  const bannerClasses =
+    isOffline || connectionStatus === 'disconnected'
+      ? 'border-red-500/35 bg-red-500/10 text-red-200'
+      : isStaleStream
+        ? 'border-orange-500/35 bg-orange-500/10 text-orange-200'
+        : 'border-amber-500/30 bg-amber-500/10 text-amber-200';
 
   const isFirstInnings = match.currentInningsNumber === 1;
   const battingTeam = isFirstInnings ? match.teamA : match.teamB;
@@ -63,18 +83,18 @@ export function LiveScoreboard({
           </span>
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
-              isLive
+              isLive && isFeedHealthy
                 ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/40'
                 : 'bg-slate-700/70 text-slate-200 ring-1 ring-slate-600'
             }`}
           >
-            {isLive ? (
+            {isLive && isFeedHealthy ? (
               <span
                 className="kb-live-pulse h-1.5 w-1.5 rounded-full bg-emerald-400"
                 aria-hidden="true"
               />
             ) : null}
-            {match.status}
+            {isLive && !isFeedHealthy ? 'Match: LIVE (last known)' : match.status}
           </span>
           <span className="text-xs text-[var(--kb-text-muted)]">
             {match.format} • Cycle {match.currentCycle} • Inn {match.currentInningsNumber}
@@ -94,18 +114,14 @@ export function LiveScoreboard({
         </div>
       </div>
 
-      {isStale ? (
+      {isDegraded ? (
         <div
           role="status"
           aria-live="polite"
-          className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs font-medium text-amber-200 sm:px-5"
+          className={`flex items-center gap-2 border-b px-4 py-2 text-xs font-medium sm:px-5 ${bannerClasses}`}
         >
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>
-            {connectionStatus === 'reconnecting'
-              ? 'Reconnecting to live feed — showing last confirmed score.'
-              : 'Disconnected from live feed — score may be stale.'}
-          </span>
+          <span>{bannerMessage}</span>
         </div>
       ) : null}
 

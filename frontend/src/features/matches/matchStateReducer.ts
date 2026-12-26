@@ -184,21 +184,30 @@ export function liveMatchReducer(
 
     case 'REFRESH_SUMMARY': {
       const { match } = action;
-      if (state.match && state.match.id === match.id && state.lastSeq > match.latestSeq) {
+      if (!state.match || state.match.id !== match.id) {
+        return {
+          ...state,
+          matchId: match.id,
+          match,
+          targetRuns: match.targetRuns,
+          lastSeq: match.latestSeq,
+        };
+      }
+      // Never advance lastSeq or wipe cycleBalls ahead of WebSocket replay;
+      // ordered ball replay applies missed innings/cycle transitions without gaps.
+      if (match.latestSeq !== state.lastSeq) {
         return state;
       }
-      const cycleRolled =
-        state.match !== null && match.currentCycle > state.match.currentCycle;
       return {
         ...state,
-        matchId: match.id,
-        match,
-        cycleBalls: cycleRolled ? [] : state.cycleBalls,
-        firstInningsSummary: cycleRolled ? null : state.firstInningsSummary,
-        targetRuns: match.targetRuns,
-        lastSeq: Math.max(state.lastSeq, match.latestSeq),
-        leaderboard: cycleRolled ? [] : state.leaderboard,
-        leaderboardCycle: cycleRolled ? match.currentCycle : state.leaderboardCycle,
+        match: {
+          ...state.match,
+          status: match.status,
+          resultSummary: match.resultSummary,
+          winnerTeamId: match.winnerTeamId,
+          targetRuns: match.targetRuns ?? state.targetRuns,
+        },
+        targetRuns: match.targetRuns ?? state.targetRuns,
       };
     }
 
