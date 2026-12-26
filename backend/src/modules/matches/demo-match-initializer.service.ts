@@ -64,7 +64,7 @@ export class DemoMatchInitializerService implements OnModuleInit {
       const matchRepo = manager.getRepository(Match);
       const existingMatch = await matchRepo.findOne({ where: { id: DEMO_MATCH_ID } });
       if (existingMatch) {
-        this.ballEventBus.seedLastSeq(existingMatch.id, existingMatch.lastSeq);
+        this.ballEventBus.seedLastSeq(existingMatch.id, Number(existingMatch.lastSeq));
         return existingMatch;
       }
 

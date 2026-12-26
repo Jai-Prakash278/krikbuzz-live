@@ -12,6 +12,7 @@ interface LiveScoreboardProps {
   targetRuns: number | null;
   latestBall: BallRecord | null;
   connectionStatus: ConnectionStatus;
+  hasGap?: boolean;
   scoreTick: number;
   onRetryConnection: () => void;
 }
@@ -22,6 +23,7 @@ export function LiveScoreboard({
   targetRuns,
   latestBall,
   connectionStatus,
+  hasGap = false,
   scoreTick,
   onRetryConnection,
 }: LiveScoreboardProps) {
@@ -34,7 +36,9 @@ export function LiveScoreboard({
     targetRuns !== null ? Math.max(0, maxLegalBalls - match.legalBalls) : null;
 
   const isStale =
-    connectionStatus === 'disconnected' || connectionStatus === 'reconnecting';
+    hasGap ||
+    connectionStatus === 'disconnected' ||
+    connectionStatus === 'reconnecting';
 
   const isFirstInnings = match.currentInningsNumber === 1;
   const battingTeam = isFirstInnings ? match.teamA : match.teamB;
@@ -83,6 +87,7 @@ export function LiveScoreboard({
           </span>
           <ConnectionStatusBadge
             status={connectionStatus}
+            hasGap={hasGap}
             onRetry={onRetryConnection}
             compact
           />

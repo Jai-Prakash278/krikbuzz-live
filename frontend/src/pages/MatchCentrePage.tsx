@@ -76,8 +76,22 @@ export function MatchCentrePage() {
 
   const cycleBallsRef = useRef(state.cycleBalls);
   cycleBallsRef.current = state.cycleBalls;
+  const matchRef = useRef(state.match);
+  matchRef.current = state.match;
+  const lastSeqRef = useRef(state.lastSeq);
+  lastSeqRef.current = state.lastSeq;
   const activeMatchIdRef = useRef(matchId);
   activeMatchIdRef.current = matchId;
+  const lastDesyncRecoveryMsRef = useRef<number>(0);
+  const reconnectNowRef = useRef<() => void>(() => {});
+
+  const requestDesyncRecovery = useCallback(() => {
+    const now = Date.now();
+    if (now - lastDesyncRecoveryMsRef.current > 5000) {
+      lastDesyncRecoveryMsRef.current = now;
+      reconnectNowRef.current();
+    }
+  }, []);
 
   const mergeChat = useCallback((incoming: ChatMessage[], nextCursor?: string | null) => {
     setChatMessages((prev) => mergeChatMessages(prev, incoming));
@@ -250,7 +264,7 @@ export function MatchCentrePage() {
     refreshPredictionWindow,
   ]);
 
-  const { status: connectionStatus, reconnectNow } = useMatchSocket({
+  const { status: connectionStatus, hasGap, reconnectNow } = useMatchSocket({
     matchId: socketInitialSince !== null ? matchId : null,
     initialSince: socketInitialSince ?? 0,
     enabled: socketInitialSince !== null,
@@ -264,8 +278,25 @@ export function MatchCentrePage() {
     },
     onCommentary: (event) => {
       dispatch({ type: 'APPLY_COMMENTARY', event });
+      if (event.seq > lastSeqRef.current) {
+        // AI commentary arrived for a ball not yet applied to the scoreboard — recover via replay
+        requestDesyncRecovery();
+      }
     },
     onPredictionWindow: (event) => {
+      const current = matchRef.current;
+      const isAheadOfScoreboard =
+        current !== null &&
+        (event.cycleNumber > current.currentCycle ||
+          (event.cycleNumber === current.currentCycle &&
+            event.innings !== null &&
+            event.innings > current.currentInningsNumber));
+
+      if (isAheadOfScoreboard) {
+        requestDesyncRecovery();
+        return;
+      }
+
       dispatch({ type: 'SET_PREDICTION_WINDOW', window: event });
     },
     onLeaderboard: (event) => {
@@ -281,6 +312,7 @@ export function MatchCentrePage() {
     },
     onReconnect: handleReconnect,
   });
+  reconnectNowRef.current = reconnectNow;
 
   const latestBall =
     state.cycleBalls.length > 0
@@ -347,6 +379,7 @@ export function MatchCentrePage() {
             targetRuns={state.targetRuns}
             latestBall={latestBall}
             connectionStatus={connectionStatus}
+            hasGap={hasGap}
             scoreTick={state.scoreTick}
             onRetryConnection={reconnectNow}
           />

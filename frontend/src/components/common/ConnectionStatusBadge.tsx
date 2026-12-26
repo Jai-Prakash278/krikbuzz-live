@@ -3,15 +3,19 @@ import type { ConnectionStatus } from '../../types/realtime';
 
 interface ConnectionStatusBadgeProps {
   status: ConnectionStatus;
+  hasGap?: boolean;
   onRetry?: () => void;
   compact?: boolean;
 }
 
 export function ConnectionStatusBadge({
   status,
+  hasGap = false,
   onRetry,
   compact = false,
 }: ConnectionStatusBadgeProps) {
+  const effectiveStatus: ConnectionStatus =
+    hasGap && status === 'connected' ? 'reconnecting' : status;
   const config: Record<
     ConnectionStatus,
     { label: string; classes: string; icon: React.ReactNode; liveDot?: boolean }
@@ -39,7 +43,7 @@ export function ConnectionStatusBadge({
     },
   };
 
-  const current = config[status];
+  const current = config[effectiveStatus];
 
   return (
     <div

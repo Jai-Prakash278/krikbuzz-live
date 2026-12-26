@@ -233,4 +233,88 @@ describe('liveMatchReducer', () => {
     expect(state.cycleBalls[0].commentarySource).toBe('AI');
     expect(state.cycleBalls[0].commentary).toBe('Crisp four off Mitchell Hale.');
   });
+
+  it('ignores prediction_window events from future innings or different cycles ahead of scoreboard state', () => {
+    let state = liveMatchReducer(initialLiveMatchState, {
+      type: 'INIT_FROM_REST',
+      match: makeMatch({ currentCycle: 4, currentInningsNumber: 1, latestSeq: 798 }),
+      balls: [makeBallRecord({ cycleNumber: 4, inningsNumber: 1, seq: 798 })],
+    });
+
+    // Valid window for current cycle & innings accepted
+    state = liveMatchReducer(state, {
+      type: 'SET_PREDICTION_WINDOW',
+      window: {
+        type: 'prediction_window',
+        matchId: 'demo',
+        cycleNumber: 4,
+        innings: 1,
+        over: 13,
+        isOpen: true,
+      },
+    });
+    expect(state.predictionWindow?.innings).toBe(1);
+    expect(state.predictionWindow?.over).toBe(13);
+
+    // Future innings window while scoreboard is still in innings 1 must be ignored
+    state = liveMatchReducer(state, {
+      type: 'SET_PREDICTION_WINDOW',
+      window: {
+        type: 'prediction_window',
+        matchId: 'demo',
+        cycleNumber: 4,
+        innings: 2,
+        over: 5,
+        isOpen: true,
+      },
+    });
+    expect(state.predictionWindow?.innings).toBe(1);
+    expect(state.predictionWindow?.over).toBe(13);
+
+    // Future cycle window ignored until ball event rolls cycle forward
+    state = liveMatchReducer(state, {
+      type: 'SET_PREDICTION_WINDOW',
+      window: {
+        type: 'prediction_window',
+        matchId: 'demo',
+        cycleNumber: 5,
+        innings: 1,
+        over: 0,
+        isOpen: true,
+      },
+    });
+    expect(state.predictionWindow?.cycleNumber).toBe(4);
+    expect(state.lastSeq).toBe(798);
+  });
+
+  it('updates scoreboard immediately while AI commentary is still pending', () => {
+    let state = liveMatchReducer(initialLiveMatchState, {
+      type: 'INIT_FROM_REST',
+      match: makeMatch({ latestSeq: 10, score: 20, wickets: 1, legalBalls: 10, overs: '1.4' }),
+      balls: [makeBallRecord({ seq: 10, scoreAfter: 20, wicketsAfter: 1, legalBallsAfter: 10 })],
+    });
+
+    state = liveMatchReducer(state, {
+      type: 'APPLY_BALL',
+      event: makeBallEvent({
+        seq: 11,
+        outcome: 'FOUR',
+        batterRuns: 4,
+        totalRuns: 4,
+        scoreAfter: 24,
+        wicketsAfter: 1,
+        legalBallsAfter: 11,
+        overs: '1.5',
+        commentarySource: 'TEMPLATE',
+        commentaryStatus: 'PENDING',
+      }),
+    });
+
+    expect(state.match?.score).toBe(24);
+    expect(state.match?.overs).toBe('1.5');
+    expect(state.lastSeq).toBe(11);
+    const added = state.cycleBalls.find((b) => b.seq === 11);
+    expect(added?.commentarySource).toBe('TEMPLATE');
+    expect(added?.commentaryStatus).toBe('PENDING');
+  });
 });

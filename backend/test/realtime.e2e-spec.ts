@@ -278,4 +278,80 @@ describe('Realtime Native WebSocket (live PostgreSQL E2E)', () => {
     client.ws.send(JSON.stringify({ type: 'ball', seq: 999 }));
     expect(await closed).toBe(1008);
   });
+
+  it('recovers deterministically when a committed ball publication is missed on the event bus', async () => {
+    const eventBus = app.get(BallEventBusService);
+    const originalPublish = eventBus.publish.bind(eventBus);
+    const client = await connectWs(`${baseWsUrl}/ws?matchId=demo&since=0`);
+    const appReceivedSeqs: number[] = [];
+    const closePromise = new Promise<{ code: number; atMs: number }>((resolve) => {
+      client.ws.once('close', (code) => resolve({ code, atMs: Date.now() }));
+    });
+
+    try {
+      // Step 1: Deliver and broadcast N (seq=1)
+      await deliveryProcessor.processNextDelivery('demo', { outcomeOverride: DeliveryOutcome.SINGLE });
+      const first = await client.waitForCount(1);
+      expect(first.map((e) => e.seq)).toStrictEqual([1]);
+      appReceivedSeqs.push(...first.map((e) => e.seq));
+
+      // Step 2: Persist N+1 (seq=2) while suppressing ONLY its event bus publication
+      const publishSpy = jest.spyOn(eventBus, 'publish').mockImplementation((event) => {
+        if (event.seq === 2) {
+          return; // Simulate lost Neon COMMIT ack before eventBus.publish()
+        }
+        originalPublish(event);
+      });
+
+      let gapStartedAt = 0;
+      let lateClient: Awaited<ReturnType<typeof connectWs>> | null = null;
+      try {
+        await deliveryProcessor.processNextDelivery('demo', { outcomeOverride: DeliveryOutcome.FOUR });
+
+        // Step 3: Persist and publish N+2 (seq=3) -> triggers event bus gap timer
+        gapStartedAt = Date.now();
+        await deliveryProcessor.processNextDelivery('demo', { outcomeOverride: DeliveryOutcome.DOUBLE });
+
+        // Step 4: Connect a brand-new client while gap recovery is pending in memory
+        lateClient = await connectWs(`${baseWsUrl}/ws?matchId=demo&since=0`);
+        const lateInitial = await lateClient.waitForCount(3);
+        expect(lateInitial.map((e) => e.seq)).toStrictEqual([1, 2, 3]);
+
+        // Step 5: Wait for gap timeout (~1500ms) -> affected client closes with code 1013
+        const closeInfo = await closePromise;
+        expect(closeInfo.code).toBe(1013);
+        expect(closeInfo.atMs - gapStartedAt).toBeGreaterThanOrEqual(1300);
+        expect(eventBus.getPendingCount('demo')).toBe(0);
+      } finally {
+        publishSpy.mockRestore();
+      }
+
+      // Step 6: Reconnect from last applied seq N (1) -> PostgreSQL replay delivers 2 & 3
+      const reconnected = await connectWs(`${baseWsUrl}/ws?matchId=demo&since=1`);
+      try {
+        const replayed = await reconnected.waitForCount(2);
+        expect(replayed.map((e) => e.seq)).toStrictEqual([2, 3]);
+        appReceivedSeqs.push(...replayed.map((e) => e.seq));
+
+        // Step 7: Deliver N+3 (seq=4) -> normal live delivery resumes cleanly
+        await deliveryProcessor.processNextDelivery('demo', { outcomeOverride: DeliveryOutcome.SIX });
+        const afterLive = await reconnected.waitForCount(3);
+        expect(afterLive[2].seq).toBe(4);
+        appReceivedSeqs.push(4);
+
+        expect(appReceivedSeqs).toStrictEqual([1, 2, 3, 4]);
+        expect(new Set(appReceivedSeqs).size).toBe(4);
+      } finally {
+        await reconnected.close();
+      }
+
+      if (lateClient) {
+        const lateFinal = await lateClient.waitForCount(4);
+        expect(lateFinal.map((e) => e.seq)).toStrictEqual([1, 2, 3, 4]);
+        await lateClient.close();
+      }
+    } finally {
+      await client.close();
+    }
+  });
 });

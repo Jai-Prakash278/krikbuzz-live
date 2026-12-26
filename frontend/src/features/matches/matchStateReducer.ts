@@ -383,7 +383,14 @@ export function liveMatchReducer(
       if (!state.match || incoming.matchId !== state.match.id) {
         return state;
       }
-      if (incoming.cycleNumber < state.match.currentCycle) {
+      // Never accept a prediction window from a past or unapplied future cycle/innings
+      if (incoming.cycleNumber !== state.match.currentCycle) {
+        return state;
+      }
+      if (
+        incoming.innings !== null &&
+        incoming.innings > state.match.currentInningsNumber
+      ) {
         return state;
       }
       return {
