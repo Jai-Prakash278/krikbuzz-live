@@ -61,8 +61,11 @@ jobs:
       - name: Build
         run: pnpm build
 
-      - name: Unit & Frontend Tests
-        run: pnpm test
+      - name: Backend Unit Tests
+        run: pnpm test:backend
+
+      - name: Frontend Tests
+        run: pnpm test:frontend
 
       - name: Run migrations on isolated test DB
         run: pnpm db:migrate
