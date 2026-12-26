@@ -133,7 +133,7 @@ async function runCli(): Promise<void> {
   const dataSource = new DataSource({
     type: 'postgres',
     url,
-    ssl: ssl ? { rejectUnauthorized: false } : false,
+    ssl: ssl ? { rejectUnauthorized: true } : false,
     synchronize: false,
     entities: [User],
   });

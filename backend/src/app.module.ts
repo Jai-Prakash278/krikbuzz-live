@@ -52,7 +52,7 @@ import { UsersModule } from './modules/users/users.module';
         return {
           type: 'postgres',
           url: db.url,
-          ssl: db.ssl ? { rejectUnauthorized: false } : false,
+          ssl: db.ssl ? { rejectUnauthorized: true } : false,
           autoLoadEntities: true,
           synchronize: false,
           retryAttempts: 3,

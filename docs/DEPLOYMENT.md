@@ -88,15 +88,20 @@ Never copy real secrets from local `.env` files into Git or frontend variables.
 
 ## 4. Database Setup (Neon PostgreSQL)
 
+- **Direct vs Pooled Connection:** Neon offers both direct (`ep-xxx.region.aws.neon.tech`) and pooled (`ep-xxx-pooler.region.aws.neon.tech`) URLs. For this **single-instance backend**, prefer the **direct connection URL** (or at minimum always use the direct URL for migrations and advisory-locked demo initialization, since PgBouncer transaction pooling can interfere with session-level advisory locks).
+- **TLS Verification:** TypeORM enables strict TLS certificate verification (`ssl: { rejectUnauthorized: true }`) automatically when `DATABASE_URL` includes `sslmode=require` or `.neon.tech` (or when `DATABASE_SSL=true`).
+- Never copy local development users or simulated match history into the production Neon database.
+
 1. Create a PostgreSQL 17 project in Neon.
-2. Copy the connection string including `?sslmode=require`.
-3. Run migrations **before** starting the production server (or as a pre-deploy step):
+2. Copy the **direct** connection string including `?sslmode=require`.
+3. Run migrations **before** starting the production server (free Render instances do not include paid pre-deploy commands or interactive shells; run from a local terminal or inside your build step using the compiled JS script that needs zero `ts-node`):
    ```bash
-   DATABASE_URL="postgresql://<user>:<pw>@<host>/<db>?sslmode=require" DATABASE_SSL=true pnpm db:migrate
+   DATABASE_URL="postgresql://<user>:<pw>@<direct-host>/<db>?sslmode=require" DATABASE_SSL=true pnpm --filter backend migration:run:prod
    ```
+   *(Or locally with TypeScript sources: `pnpm db:migrate`.)*
 4. Verify all 5 migrations are marked `[X]`:
    ```bash
-   DATABASE_URL="postgresql://<user>:<pw>@<host>/<db>?sslmode=require" DATABASE_SSL=true pnpm db:migrate:show
+   DATABASE_URL="postgresql://<user>:<pw>@<direct-host>/<db>?sslmode=require" DATABASE_SSL=true pnpm --filter backend migration:show:prod
    ```
 5. *(Optional, manual)* Seed an admin account using temporary env vars (`ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`):
    ```bash
@@ -124,7 +129,11 @@ Never copy real secrets from local `.env` files into Git or frontend variables.
 - **Build Command:** `pnpm install --frozen-lockfile && pnpm build:frontend`
 - **Publish Directory:** `frontend/dist`
 - **Build-time Env Vars:** `VITE_API_BASE_URL` (`https://.../api`) and `VITE_WS_URL` (`wss://.../ws`). Any change requires a rebuild.
-- **SPA Rewrite:** `frontend/public/_redirects` already contains `/*    /index.html   200`. Confirm the hosting platform applies `_redirects` (or mirror the rewrite rule in the dashboard) so direct refreshes on `/match/demo`, `/login`, `/signup`, and `/admin` return `index.html`.
+- **SPA Rewrite (Required on Render Dashboard):** `frontend/public/_redirects` works on Netlify/Cloudflare Pages, **not automatically on Render Static Sites**. In the Render Dashboard under **Redirects/Rewrites**, add a rule:
+  - **Source:** `/*`
+  - **Destination:** `/index.html`
+  - **Action:** `Rewrite`
+  This ensures direct refreshes on `/match/demo`, `/login`, `/signup`, and `/admin` return `index.html`.
 
 ---
 

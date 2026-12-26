@@ -12,7 +12,7 @@ const ssl = resolveDatabaseSsl(url, process.env.DATABASE_SSL);
 export const AppDataSource = new DataSource({
   type: 'postgres',
   url,
-  ssl: ssl ? { rejectUnauthorized: false } : false,
+  ssl: ssl ? { rejectUnauthorized: true } : false,
   synchronize: false,
   logging: process.env.NODE_ENV === 'development' ? ['error', 'warn', 'migration'] : ['error'],
   entities: [path.join(__dirname, '../**/*.entity{.ts,.js}')],
