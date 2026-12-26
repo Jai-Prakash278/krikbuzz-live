@@ -1,22 +1,23 @@
 # Krikbuzz Live — Architecture Overview
 
-This document describes the **implemented** architecture of Krikbuzz Live as of Phase P10 (`526aa95`). Proposed future enhancements are explicitly labeled as **proposed**.
+This document describes the **implemented** architecture of Krikbuzz Live as of **commit `5ba2e2ec6d5ea4caab6cde0bbb1deab15caaf959`** (deployed on Vercel, Render, Neon PostgreSQL, and Google Gemini free tiers). Proposed future enhancements are explicitly labeled as **proposed**.
 
 ## 1. System Overview
 
 Krikbuzz Live is a **single-instance modular monolith** inside a `pnpm` workspace with two independently buildable applications:
-- **Frontend (`frontend/`)**: React 19 + Vite SPA communicating over HTTP REST (`/api/*`) and native RFC 6455 WebSockets (`/ws`).
-- **Backend (`backend/`)**: NestJS 11 HTTP server hosting both REST controllers and the attached `ws` WebSocket server on a single port (`0.0.0.0:$PORT`).
-- **Database**: PostgreSQL 17 via TypeORM (`synchronize: false`, migration-driven schema).
+- **Frontend (`frontend/`)**: React 19 + Vite SPA hosted on Vercel Free Tier, communicating over HTTPS REST (`/api/*`) and native RFC 6455 WebSockets (`wss://.../ws`).
+- **Backend (`backend/`)**: NestJS 11 HTTP server hosted on Render Free Tier, binding `0.0.0.0:$PORT` to serve both REST controllers and the attached `ws` WebSocket server on a single port.
+- **Database**: PostgreSQL 17 (Docker Alpine locally; Neon Free Tier in production with `ssl: { rejectUnauthorized: true }`, conservative pool `DB_POOL_MAX=15`, TCP `keepAlive: true`, `synchronize: false`).
 - **External AI**: Google Gemini API (`gemini-3.5-flash-lite`) via `@google/genai`, isolated behind `AiModule` and guarded by persistent PostgreSQL quota accounting.
 
 ```mermaid
 flowchart LR
-  Client["React + Vite Client"] -->|"REST /api/* (Bearer JWT)"| Nest["NestJS HTTP Server (0.0.0.0:3000)"]
-  Client -->|"Native WS /ws?matchId=&since="| WS["RealtimeGatewayService"]
+  Client["React + Vite SPA\n(Vercel Free Tier)"] -->|"REST /api/* (Bearer JWT)"| Nest["NestJS HTTP Server\n(Render Free Tier, 0.0.0.0:PORT)"]
+  Client -->|"WSS /ws?matchId=&since="| WS["RealtimeGatewayService\n(Native ws)"]
   Nest --- WS
-  Nest -->|"TypeORM + FOR UPDATE"| DB[("PostgreSQL 17")]
-  Nest -.->|"Quota-guarded HTTPS"| Gemini["Google Gemini API"]
+  Nest -->|"TypeORM + FOR UPDATE\n(Metadata Cache + Composite Indexes)"| DB[("PostgreSQL 17\n(Neon Free Tier)")]
+  Nest -.->|"Sampled/Slow Logs"| Perf["PerfDiagnosticsService\n(Monotonic + Event Loop)"]
+  Nest -.->|"Quota-guarded HTTPS"| Gemini["Google Gemini API\n(Free Tier)"]
   Worker["CommentaryWorkerService"] -.->|"Polls PENDING balls (if viewers > 0)"| DB
   Worker -.->|"Batched generation"| Gemini
   Worker -->|"Post-commit broadcast"| WS
@@ -33,8 +34,9 @@ flowchart LR
 | `users` | `User` entity, `UserRole` (`FAN`, `ADMIN`), normalized email lookup, `toSafeUser()` | TypeORM |
 | `auth` | Signup, login, `/me`, bcrypt, HS256 JWT strategy, `JwtAuthGuard`, `RolesGuard`, decorators | `users`, `@nestjs/jwt`, `passport-jwt` |
 | `matches` | `Team`, `Player`, `Match`, `Innings`, `Ball` entities; idempotent `DemoMatchInitializerService`; `BallEventBusService`; `GET /matches`, `/:id`, `/:id/balls` | TypeORM |
-| `simulator` | Pure cricket scoring engine (`engine/`), outcome generator, transactional `DeliveryProcessorService`, `SimulatorSchedulerService`, admin `POST /simulate` | `matches`, `predictions`, `realtime` |
-| `realtime` | Native `ws` server lifecycle, upgrade validation, room registry, `REPLAYING` → `LIVE` state machine, ping/pong heartbeats, backpressure | `matches`, `config` |
+| `simulator` | Pure cricket scoring engine (`engine/`), outcome generator, bounded immutable `MatchMetadataCacheService`, transactional `DeliveryProcessorService`, `SimulatorSchedulerService`, admin `POST /simulate` | `matches`, `predictions`, `realtime` |
+| `realtime` | Native `ws` server lifecycle, upgrade validation, abort/cap race guards, room registry, `REPLAYING` → `LIVE` state machine, ping/pong heartbeats, backpressure | `matches`, `config` |
+| `telemetry` (`@Global()`) | `PerfDiagnosticsService` (`common/telemetry/`): monotonic `performance.now()` stage timings and `monitorEventLoopDelay`, sampled/threshold-based structured JSON logs | `config` |
 | `predictions` | `Prediction` entity, authoritative over-window calculation, `FOR UPDATE` submission, transactional settlement, SQL leaderboard aggregation | `matches`, `users`, `realtime` |
 | `ai` | `AiProvider` interface, `GeminiProvider` (timeout + retry + normalization), `AiQuotaService` (`ai_quota_usage`), `ModerationService` | TypeORM, `@google/genai` |
 | `chat` | `ChatMessage` entity, `ChatRateLimitService` (`5 / 10s / user`), moderation integration, cursor-paginated history, post-commit WS broadcast | `matches`, `ai`, `realtime` |
@@ -104,7 +106,8 @@ sequenceDiagram
 
   T->>DP: processNextDelivery(matchId)
   DP->>DB: BEGIN + SELECT matches FOR UPDATE
-  DP->>DB: Load teams, squads, current innings, over count & bowler balls
+  DP->>DP: Read immutable teams/squads from MatchMetadataCacheService (4 queries on cold miss, 0 on hit)
+  DP->>DB: Load current innings + over count & bowler balls (IDX_balls_over_lookup)
   DP->>DP: Generate outcome (respecting freeHitPending)
   DP->>DP: Pure applyDelivery() + buildDeterministicCommentary()
   DP->>DP: Allocate seq = last_seq + 1 & INSERT ball (TEMPLATE / PENDING)
@@ -233,29 +236,26 @@ flowchart LR
 
 ---
 
-## 11. Frontend Reconnect Recovery
+## 11. Frontend Connection Reliability & Reconnect Recovery
 
-When `useMatchSocket` disconnects:
-1. Preserves the last confirmed score and displays a non-green `Reconnecting` / `Disconnected` indicator plus stale-score notice (manual `Retry` button preserves `lastAppliedSeqRef`).
-2. Reconnects with exponential backoff + jitter (`1s` base, `30s` cap, `±20%` jitter) to `/ws?matchId=<id>&since=<lastAppliedSeq>`.
-3. On open after reconnect (`onReconnect`), refreshes:
-   - Prediction window (`GET /api/matches/:id/predictions/window`)
-   - Leaderboard (`GET /api/matches/:id/leaderboard`)
-   - Chat history (`GET /api/matches/:id/chat?limit=50`, deduplicated by `id`)
-   - Match summary (`GET /api/matches/:id`, guarded against overwriting newer `lastSeq`)
-   - Bounded commentary updates (`GET /api/matches/:id/commentary`, starting before oldest displayed `seq` up to 3 pages of 100, never downgrading `AI` → `TEMPLATE`)
-   - Authenticated user's predictions (`myPredictions` query invalidation)
+`useMatchSocket` manages six explicit connection states: `connecting`, `connected` (`Live`), `reconnecting`, `stale`, `offline`, and `disconnected`. Both `AppHeader` and `LiveScoreboard` share `hasGap` so badges remain consistent.
 
----
+1. **Offline detection:** Tracks initial `navigator.onLine` and `window` `offline`/`online` events. On `offline` (even while `WebSocket.readyState === OPEN`), closes the socket immediately, halts retry timers (preventing retry storms), preserves the last known scoreboard, switches the match pill to muted `Match: LIVE (last known)`, and disables prediction/chat/Q&A submissions. Manual `Retry` stays permitted because `navigator.onLine` is only a browser hint.
+2. **Stale-stream detection:** On `LIVE` matches, if no valid accepted `ball` arrives within `VITE_WS_STALE_TIMEOUT_MS` (`10000ms` default, min `3000ms`), transitions to `stale` (keeping the socket open). Non-ball events (`commentary`, `prediction_window`, `chat`, `leaderboard`) do **not** reset the stale timer. Completed matches never falsely mark `stale`.
+3. **Reconnect & ordered replay:** On `online` or socket close, reconnects with exponential backoff + jitter (`1s` base, `30s` cap, `±20%` jitter) to `/ws?matchId=<id>&since=<lastAppliedSeq>`. With `deferLiveUntilSynced: true`, the UI stays `Reconnecting` until replay catches up to the authoritative `latestSeq` (and any `gapTargetSeq`).
+4. **Replay-safe reducer:** `REFRESH_SUMMARY` never advances `lastSeq` or wipes `cycleBalls` ahead of WebSocket replay; ordered `APPLY_BALL` events handle innings transitions and cycle rollovers cleanly.
+5. **Post-sync refresh (`postSyncTick`):** After replay catches up (and React commits the new `cycleBalls`), refreshes `predictionWindow`, `leaderboard`, `chat`, bounded `commentary` recovery (up to 3 pages of 100 without downgrading `AI` → `TEMPLATE`), and `myPredictions`.
 
 ## 12. Failure Handling
 
 | Failure Scenario | Implemented Behavior |
 | --- | --- |
 | Database outage | Requests return `500`/`503`; simulator logs error and retries next tick without crashing; no uncommitted events emitted. |
-| WebSocket disconnect | Client shows stale banner, retries with backoff, replays missed balls via `since=<lastSeq>`, refreshes non-ball state. |
+| Lost DB `COMMIT` ack / skipped `seq` | `BallEventBusService` buffers ahead-of-order events up to `1500ms` or `50` events, then advances past the hole (`forceFlushGap`). Affected WS clients close with `1013` and replay the missing delivery from PostgreSQL. |
+| WebSocket disconnect / OS offline | Client immediately transitions to `Offline`/`Reconnecting`, stops retries while offline, replays missed balls via `since=<lastSeq>` on restore, and refreshes non-ball state. |
+| Silent open TCP connection | Client marks stream `Stale` after `10s` without `ball` events; recovers immediately on next valid ball or manual `Retry`. |
 | Invalid/expired JWT | Backend returns `401`; frontend clears session state, keeps public browsing active, prompts login for protected actions. |
 | AI timeout / 5xx | `AbortController` aborts request; max 1 transient retry (consuming `RETRY_RESERVE`); chat → `503`, commentary → `TEMPLATE`, Q&A → `DATABASE`. |
 | AI `429` / quota exhausted | Engages `AI_QUOTA_COOLDOWN_MS` (`60000ms`), skips outbound retries; simulator and scoring remain completely unaffected. |
-| Backend restart | Simulator resumes from PostgreSQL `matches.last_seq` and `innings`; `ai_quota_usage` persists; in-memory chat/Q&A rate limits & cache reset. |
+| Backend restart | Simulator resumes from PostgreSQL `matches.last_seq` and `innings`; `ai_quota_usage` persists; in-memory metadata cache, chat/Q&A rate limits, and Q&A cache reset. |
 | Free hosting cold start | Service wakes in 30–60s; clients drop and recover via WS replay on wake. *(Continuous 24/7 ticking during sleep is **not** guaranteed.)* |

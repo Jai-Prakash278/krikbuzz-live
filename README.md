@@ -1,33 +1,30 @@
 # Krikbuzz Live
 
-A real-time cricket match centre with persistent match simulation, native WebSocket broadcasting, over-based predictions, AI-moderated fan chat, and grounded AI features.
+A real-time cricket match centre with persistent T20 simulation, native WebSocket broadcasting and ordered replay, over-based predictions, AI-moderated fan chat, batched AI commentary, and grounded match Q&A.
 
-> **Status:** All mandatory backend and frontend features (Phases P1–P10) are implemented and verified locally. Public deployment is pending Phase P12.
-
-## Project Overview
-
-Krikbuzz Live is a full-stack modular monolith built as a zero-cost, open-source engineering assessment project. It provides an always-live **simulated** T20 cricket match (public ID `demo`) so evaluators and users can experience continuous ball-by-ball updates without relying on paid or rate-limited third-party cricket data APIs.
-
-It does **not** stream real-world professional cricket fixtures; teams (`India` and `Australia`) use fictional 11-player squads and server-side probabilistic delivery generation persisted in PostgreSQL.
-
-Users can:
-- Browse live matches, scoreboards, scorecards, and ball-by-ball commentary without logging in.
-- Register and authenticate (`FAN` role by default) using Bearer JWTs.
-- Predict runs per upcoming over (`0-5`, `6-10`, `11+`), automatically settled on over completion, and compete on a live cycle leaderboard.
-- Post in match-scoped fan chat moderated by Google Gemini (with a strict 5 attempts / 10s / user rate limit).
-- Ask grounded questions about live match statistics via `POST /api/matches/:id/ask` (backed by PostgreSQL aggregates and optional Gemini phrasing).
-- Trigger additional simulated deliveries from `/admin` when authenticated as an `ADMIN`.
+> **Status:** Deployed and live on zero-cost free-tier infrastructure (latest backend commit: `5ba2e2ec6d5ea4caab6cde0bbb1deab15caaf959`). See [Known Limitations](#known-limitations) and [Assignment Acceptance Matrix](docs/TESTING.md#4-assignment-acceptance-matrix) for exact verification scope.
 
 ## Live Demo
 
-Public deployment is pending **Phase P12**:
-- **Frontend URL:** *(Pending Phase P12 deployment)*
-- **Backend API URL:** *(Pending Phase P12 deployment)*
-- **Swagger Documentation:** *(Pending Phase P12 deployment — locally `http://localhost:3000/api/docs`)*
+- **Frontend:** https://krikbuzz-live-lemon-beta.vercel.app
+- **Live Match Centre:** https://krikbuzz-live-lemon-beta.vercel.app/match/demo
+- **Backend API Base:** https://krikbuzz-live-backend-95ib.onrender.com/api
+- **Health Endpoint:** https://krikbuzz-live-backend-95ib.onrender.com/api/health
+- **Swagger Documentation:** https://krikbuzz-live-backend-95ib.onrender.com/api/docs
+- **WebSocket Endpoint:** `wss://krikbuzz-live-backend-95ib.onrender.com/ws`
+- **GitHub Repository:** https://github.com/Jai-Prakash278/krikbuzz-live
+
+> Free-tier hosting (`Render`) may sleep when idle and take 30–60 seconds to wake on the first request.
+
+## Problem Statement
+
+Sports match centres must deliver low-latency, strictly ordered state updates to concurrent viewers, recover cleanly from client disconnects without missing or duplicating events, enforce fair prediction locking under concurrency, moderate untrusted fan chat, and ground AI responses strictly in live match data — all without expensive infrastructure or paid sports data feeds.
+
+Krikbuzz Live solves this as a **zero-cost, open-source modular monolith** powered by an always-live **simulated** T20 match (`demo`) using fictional 11-player `India` and `Australia` squads persisted in PostgreSQL. It does **not** stream real-world professional fixtures.
 
 ## Application Screenshots
 
-Captured from the compiled production build running locally (`c68fd67`, Phase P9 browser verification; Phase P10 subsequently improved secondary metadata contrast and mobile `Recent Balls` auto-scroll):
+Captured from the compiled production build running locally (`c68fd67`, Phase P9 browser verification; subsequent releases improved contrast, mobile auto-scroll, and offline/stale reliability badges):
 
 ![Krikbuzz Live home page on desktop](docs/assets/home-desktop.png)
 
@@ -39,21 +36,20 @@ Captured from the compiled production build running locally (`c68fd67`, Phase P9
 | --- | --- |
 | ![Krikbuzz Live mobile match centre](docs/assets/match-mobile.png) | ![Krikbuzz Live mobile login page](docs/assets/login-mobile.png) |
 
-## Core Features
+## Implemented Features
 
-- **Authentication & RBAC:** Public signup creates `FAN` users only; bcrypt password hashing (cost 12, 72-byte UTF-8 max); HS256 JWT verified against live database user and role on every request.
-- **Persistent Cricket Simulator:** Automatic T20 simulator (`2500ms` default interval) using PostgreSQL `FOR UPDATE` row locking, continuous integer sequence numbers that never reset across match cycles, and legal-ball over arithmetic.
-- **Native WebSocket Realtime & Replay:** RFC 6455 native `ws` server mounted at `/ws?matchId=<id>&since=<seq>` with race-safe `REPLAYING` → `LIVE` handoff, ordered missed-ball recovery, heartbeats, and slow-consumer backpressure handling.
-- **Predictions & Live Leaderboard:** Immutable one-pick-per-user-per-over predictions locked on the first delivery (including wides/no-balls), automatic transactional settlement (`10` exact / `3` adjacent / `0` miss), and SQL-aggregated cycle leaderboards.
-- **AI-Moderated Fan Chat:** Gemini classifies untrusted user messages before persistence; abusive messages return HTTP `422` and are never persisted or broadcast. Fail-closed (`503`) if moderation is unavailable.
-- **Batched AI Commentary & Fallback:** Asynchronous PostgreSQL-backed worker batches up to 12 recent deliveries per Gemini call (pausing when zero WebSocket viewers are connected). Every delivery immediately receives deterministic `TEMPLATE` commentary labeled separately from `AI Commentary`. *`TEMPLATE` fallback is deterministic, not LLM-generated.*
-- **Grounded Ask the Match:** Computes authoritative statistics in PostgreSQL, blocks unsupported/prompt-injection inputs before calling Gemini, validates AI numbers and score pairs, falls back to verified `DATABASE` answers on errors, and caches per immutable snapshot (`matchId`, `cycleNumber`, `asOfSeq`).
-- **Responsive Accessible UI:** Dark-first React interface verified across 6 viewports (`320px`–`1440px`) with zero horizontal overflow and zero `axe-core` violations on tested home, desktop match, and mobile match views.
-- **Admin Controls:** Protected `/admin` console wired to `POST /api/matches/:id/simulate`.
+- **Authentication & RBAC:** Public signup creates `FAN` users only; bcrypt hashing (cost 12, 72-byte UTF-8 max); HS256 Bearer JWT verified against live PostgreSQL user and role on every request.
+- **Persistent Cricket Simulator:** Automatic T20 simulator (`2500ms` default interval) using PostgreSQL `FOR UPDATE` row locking, continuous integer sequence numbers that never reset across match cycles, legal-ball over arithmetic, and cached immutable squad metadata.
+- **Native WebSocket Realtime & Ordered Replay:** RFC 6455 native `ws` server mounted at `/ws?matchId=<id>&since=<seq>` with race-safe `REPLAYING` → `LIVE` handoff, bounded gap-flush recovery (`1500ms` / `50` buffered events), ping/pong heartbeats, and slow-consumer backpressure handling.
+- **Offline & Stale Connection Reliability:** Browser `navigator.onLine` + `online`/`offline` listeners, `10s` stale ball-stream detection, deferred `Live` indicator until replay synchronization completes, `REFRESH_SUMMARY` replay protection, distinct `Live` / `Reconnecting` / `Stale` / `Offline` / `Disconnected` badges, and disabled offline submissions.
+- **Predictions & Live Leaderboard:** Immutable one-pick-per-user-per-over predictions (`0-5`, `6-10`, `11+`) locked on the first delivery (including wides/no-balls), transactional settlement (`10` exact / `3` adjacent / `0` miss), and SQL-aggregated cycle leaderboards.
+- **AI-Moderated Fan Chat:** Google Gemini classifies untrusted user messages before persistence; abusive messages return HTTP `422` and are never persisted or broadcast; rate-limited to `5` attempts / `10s` / user; fail-closed (`503`) if moderation is unavailable.
+- **Batched AI Commentary & Fallback:** Asynchronous PostgreSQL-backed worker batches up to `12` recent deliveries per Gemini call (pausing when zero WebSocket viewers are connected). Every delivery immediately persists deterministic `TEMPLATE` commentary labeled separately from `AI Commentary`. *`TEMPLATE` fallback is deterministic, not LLM-generated.*
+- **Grounded Ask the Match:** Computes authoritative statistics in PostgreSQL, blocks unsupported/prompt-injection inputs before calling Gemini, validates AI numbers and `X/Y` score pairs, falls back to verified `DATABASE` text, and caches per immutable snapshot (`matchId`, `cycleNumber`, `asOfSeq`).
+- **Performance Optimizations & Telemetry:** Bounded immutable `MatchMetadataCacheService` (FIFO, capacity `32`, concurrent coalescing), composite-index ball queries (`IDX_balls_over_lookup`), conservative PostgreSQL pool tuning (`keepAlive: true`), WS upgrade race guards, and sampled/threshold-based `PerfDiagnosticsService` with event-loop delay monitoring.
+- **Responsive Accessible UI & Admin Console:** Dark-first React interface verified across 6 viewports (`320px`–`1440px`) with zero horizontal overflow and zero `axe-core` violations on tested home, desktop match, and mobile match views; protected `/admin` simulator trigger (`POST /api/matches/:id/simulate`).
 
 ## Technology Stack
-
-Verified installed versions from the workspace `node_modules` and configuration:
 
 | Layer | Technology | Version | Responsibility |
 | --- | --- | --- | --- |
@@ -65,54 +61,52 @@ Verified installed versions from the workspace `node_modules` and configuration:
 | Server State | TanStack React Query | `5.108.9` | REST fetching, caching, and mutations |
 | Routing | React Router | `7.18.8` | Client-side routing and SPA navigation |
 | Forms | React Hook Form / Zod | `7.94.0` / `3.25.76` | Form state and schema validation |
-| Icons | Lucide React | `0.511.0` | UI iconography |
-| HTTP Client | Axios | `1.23.0` | Configured API client and error normalization |
+| Icons / HTTP | Lucide React / Axios | `0.511.0` / `1.23.0` | Iconography and typed HTTP client |
 | Backend | NestJS | `11.2.15` | Modular monolith API and DI container |
 | Runtime | Node.js | `24.13.1` (LTS) | Server runtime (`engines >= 24`) |
-| Database | PostgreSQL | `17` (Docker Alpine) | Relational persistence and locking |
+| Database | PostgreSQL | `17` | Docker Alpine locally; Neon Free Tier in prod |
 | ORM | TypeORM | `0.3.31` | Entities, query builder, and migrations |
 | Realtime | Native `ws` | `8.23.4` | RFC 6455 WebSocket server (`/ws`) |
-| Security | bcrypt / JWT (`@nestjs/jwt`) | `6.0.0` / `^11.0.0` | Password hashing and HS256 tokens |
-| AI SDK | `@google/genai` | `3.12.0` | Google Gemini API client |
-| AI Model | `gemini-3.5-flash-lite` | configurable | Moderation, batched commentary, Q&A phrasing |
-| Containers | Docker Compose | `postgres:17-alpine` | Local PostgreSQL dev and test databases |
+| Security | bcrypt / `@nestjs/jwt` | `6.0.0` / `^11.0.0` | Password hashing and HS256 JWTs |
+| AI SDK / Model | `@google/genai` | `3.12.0` (`gemini-3.5-flash-lite`) | Moderation, batched commentary, Q&A phrasing |
 | Workspace | pnpm | `10.30.1` | Monorepo package manager |
-| Testing | Jest / Vitest / RTL | `29.7.0` / `3.2.7` / `16.3.3` | Unit, E2E, and component tests |
-| CI | GitHub Actions | `ubuntu-latest` | Automated verification (`.github/workflows/ci.yml`) |
+| Testing | Jest / Vitest / RTL / `node:test` | `29.7.0` / `3.2.7` / `16.3.3` | Unit, E2E, component, and benchmark tests |
+| Hosting / CI | Vercel / Render / Neon / GitHub Actions | Free tiers | Zero-cost deployment and CI |
 
-## High-Level Architecture
+## Architecture Overview
 
 ```mermaid
 flowchart LR
-  Browser["React + Vite Client"] -->|"HTTP REST (/api/*)"| API["NestJS Backend (0.0.0.0:3000)"]
-  Browser -->|"Native WS (/ws?matchId=&since=)"| WS["RealtimeGatewayService"]
+  Browser["React + Vite SPA\n(Vercel Free Tier)"] -->|"HTTPS REST (/api/*)"| API["NestJS Backend\n(Render Free Tier)"]
+  Browser -->|"WSS (/ws?matchId=&since=)"| WS["RealtimeGatewayService\n(Native ws)"]
   API --- WS
-  API -->|"TypeORM + FOR UPDATE locks"| PG["PostgreSQL 17"]
-  API -.->|"Async / quota-guarded SDK"| Gemini["Gemini API (free tier)"]
+  API -->|"TypeORM + FOR UPDATE\n(TLS verified)"| PG[("PostgreSQL 17\n(Neon Free Tier)")]
+  API -.->|"Quota-guarded SDK"| Gemini["Google Gemini API\n(Free Tier)"]
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for sequence diagrams, module boundaries, replay handoff, and failure handling.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for module boundaries, transaction flows, replay handoff, telemetry, and offline recovery diagrams.
 
 ## Repository Structure
 
 ```text
 krikbuzz-live/
-├── .github/workflows/     # Free GitHub Actions CI pipeline
+├── .github/workflows/     # Free GitHub Actions CI pipeline (ci.yml)
 ├── backend/
 │   ├── src/
-│   │   ├── common/        # Global exception filter and request logger
-│   │   ├── config/        # Typed configs and fail-fast env validation
+│   │   ├── common/        # Exception filter, logger, telemetry (PerfDiagnosticsService)
+│   │   ├── config/        # Typed configs (app, auth, db, sim, ws, ai) & validation
 │   │   ├── database/      # DataSource, 5 migrations, idempotent admin seed
 │   │   └── modules/       # ai, auth, chat, commentary, health, match-qa, matches, predictions, realtime, simulator, users
 │   ├── test/              # 9 live PostgreSQL E2E suites
 │   └── .env.example
 ├── frontend/
-│   ├── public/            # SPA _redirects rewrite for static hosting
+│   ├── public/            # _redirects SPA fallback (Render Static Site compatibility)
+│   ├── vercel.json        # Vercel SPA rewrite configuration
 │   ├── src/
-│   │   ├── components/    # Header, layout, ErrorBoundary, RequireAdmin, badges
+│   │   ├── components/    # Header, layout, ErrorBoundary, RequireAdmin, ConnectionStatusBadge
 │   │   ├── contexts/      # AuthContext (JWT verification via /api/auth/me)
 │   │   ├── features/      # matches, commentary, scorecard, predictions, leaderboard, chat, match-qa
-│   │   ├── hooks/         # useMatchSocket, useMediaQuery
+│   │   ├── hooks/         # useMatchSocket (offline/stale/replay), useMediaQuery
 │   │   ├── lib/           # Dark theme tokens, API error normalizer, Zod resolver
 │   │   ├── pages/         # HomePage, MatchCentrePage, LoginPage, SignupPage, AdminPage, NotFoundPage
 │   │   ├── services/      # Axios client, typed REST services, WS URL/backoff helpers
@@ -121,45 +115,39 @@ krikbuzz-live/
 │   └── .env.example
 ├── docs/                  # Architecture, API, Database, Testing, Engineering, Deployment, assets
 ├── scripts/
-│   ├── load-test/         # 50-client native WebSocket load and reconnect tester
+│   ├── load-test/         # 50-client WS benchmark (ws-load-test.mjs + tests + README)
 │   └── postgres/          # Local test database initialization script
 ├── docker-compose.yml
 ├── pnpm-workspace.yaml
 └── package.json
 ```
 
-## Prerequisites
+## Local Setup
+
+### Prerequisites
 
 - **Node.js** `>= 24.0.0` (verified on `24.13.1`)
 - **pnpm** `>= 10.0.0` (verified on `10.30.1`)
-- **Docker** and **Docker Compose** (for local PostgreSQL 17 on `127.0.0.1:5433`)
+- **Docker** & **Docker Compose** (local PostgreSQL 17 on `127.0.0.1:5433`)
 - **Git**
-- **Google Gemini API Key** *(optional)* — obtainable from Google AI Studio free tier.
+- **Google Gemini API Key** *(optional)* — from Google AI Studio free tier.
 
-Without `GEMINI_API_KEY`, the backend starts normally: scoreboard, simulator, WebSocket replay, predictions, leaderboard, and deterministic `TEMPLATE` commentary / `DATABASE` Q&A answers all function. **Chat moderation remains fail-closed** and returns HTTP `503` (messages are never silently approved).
+Without `GEMINI_API_KEY`, scoreboard, simulator, WebSocket replay, predictions, leaderboard, and deterministic `TEMPLATE` commentary / `DATABASE` Q&A all operate normally. **Chat moderation remains fail-closed** and returns HTTP `503`.
 
-## Quick Start
+### Installation & Startup
 
-1. **Clone and install dependencies:**
+1. **Clone and install:**
    ```bash
-   git clone <repository-url>
+   git clone https://github.com/Jai-Prakash278/krikbuzz-live.git
    cd krikbuzz-live
    pnpm install
    ```
 
 2. **Create environment files from examples:**
-   - **Windows PowerShell:**
-     ```powershell
-     Copy-Item backend/.env.example backend/.env
-     Copy-Item frontend/.env.example frontend/.env
-     ```
-   - **macOS / Linux:**
-     ```bash
-     cp backend/.env.example backend/.env
-     cp frontend/.env.example frontend/.env
-     ```
+   - **PowerShell:** `Copy-Item backend/.env.example backend/.env; Copy-Item frontend/.env.example frontend/.env`
+   - **macOS / Linux:** `cp backend/.env.example backend/.env && cp frontend/.env.example frontend/.env`
 
-3. **Generate and set `JWT_SECRET` (minimum 32 bytes) in `backend/.env`:**
+3. **Generate `JWT_SECRET` (≥ 32 bytes) and set it in `backend/.env`:**
    ```bash
    node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    ```
@@ -174,94 +162,123 @@ Without `GEMINI_API_KEY`, the backend starts normally: scoreboard, simulator, We
    - **PowerShell:** `$env:NODE_ENV="test"; pnpm db:migrate; Remove-Item Env:NODE_ENV`
    - **Bash:** `NODE_ENV=test pnpm db:migrate`
 
-5. **Start backend and frontend together:**
+5. **Run backend and frontend:**
    ```bash
    pnpm dev
    ```
 
-6. **Open the application:**
-   - Frontend: `http://localhost:5173`
-   - Live Demo Match: `http://localhost:5173/match/demo`
-   - Backend API: `http://localhost:3000/api`
-   - Swagger UI: `http://localhost:3000/api/docs`
-   - WebSocket Endpoint: `ws://localhost:3000/ws?matchId=demo&since=0`
+6. **Verify locally:**
+   - Frontend: `http://localhost:5173` (Match Centre: `http://localhost:5173/match/demo`)
+   - API / Swagger: `http://localhost:3000/api` / `http://localhost:3000/api/docs`
+   - WebSocket: `ws://localhost:3000/ws?matchId=demo&since=0`
+   - Health: `curl http://localhost:3000/api/health` → `{"status":"ok"}`
 
-7. **Verify the health endpoint:**
-   ```bash
-   curl http://localhost:3000/api/health
-   # Expected: {"status":"ok"}
-   ```
+## Administrator Account Setup
 
-## Administrator Setup
+Public signup (`POST /api/auth/signup`) **always** assigns `FAN` and rejects client-supplied `role`. Create admins exclusively via the explicit, idempotent CLI command (never on server startup):
 
-Public registration (`POST /api/auth/signup`) **always** assigns the `FAN` role and rejects any client-supplied `role` field. Administrator accounts are created strictly through an explicit, idempotent CLI command (never on server startup).
-
-Set `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` temporarily in your shell or `backend/.env` (minimum 8 characters, max 72 UTF-8 bytes), then run:
+Set `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` (min 8 chars, max 72 UTF-8 bytes) temporarily in your shell or `backend/.env`, then run:
 
 ```bash
 pnpm db:seed:admin
 ```
 
-Re-running is safe: it does not duplicate admins, does not overwrite an existing admin's password, and does not promote an existing `FAN` account. Log in at `/login` and visit `/admin` to trigger additional simulated deliveries via `POST /api/matches/:id/simulate`.
+Re-running will not duplicate admins, overwrite passwords, or promote existing `FAN` accounts. Visit `/admin` after logging in to trigger manual deliveries (`POST /api/matches/:id/simulate`).
 
-## Essential Environment Variables
+## Environment Variables (Summary)
 
-| File | Variable | Purpose | Local Example |
+| File | Variable | Default / Example | Purpose |
 | --- | --- | --- | --- |
-| `backend/.env` | `DATABASE_URL` | Primary PostgreSQL URL | `postgresql://krikbuzz_user:krikbuzz_dev_password@localhost:5433/krikbuzz_live` |
-| `backend/.env` | `DATABASE_URL_TEST` | Isolated test PostgreSQL URL | `postgresql://krikbuzz_user:krikbuzz_dev_password@localhost:5433/krikbuzz_live_test` |
-| `backend/.env` | `JWT_SECRET` | HS256 signing secret (≥ 32 bytes) | *(generated locally)* |
-| `backend/.env` | `CORS_ORIGINS` | Allowed browser origins | `http://localhost:5173` |
-| `backend/.env` | `GEMINI_API_KEY` | Server-side Gemini key *(optional)* | *(empty if disabled)* |
-| `backend/.env` | `GEMINI_MODEL` | Gemini model ID | `gemini-3.5-flash-lite` |
-| `frontend/.env` | `VITE_API_BASE_URL` | Public backend REST base URL | `http://localhost:3000/api` |
-| `frontend/.env` | `VITE_WS_URL` | Public native WebSocket URL | `ws://localhost:3000/ws` |
+| `backend/.env` | `DATABASE_URL` | `postgresql://krikbuzz_user:krikbuzz_dev_password@localhost:5433/krikbuzz_live` | Primary PostgreSQL URL |
+| `backend/.env` | `DATABASE_URL_TEST` | `postgresql://krikbuzz_user:krikbuzz_dev_password@localhost:5433/krikbuzz_live_test` | Isolated test DB URL |
+| `backend/.env` | `DB_POOL_MAX` | `15` | Conservative pool cap (`1..50`) |
+| `backend/.env` | `DB_CONNECTION_TIMEOUT_MS` | `8000` | Pool acquire timeout (ms) |
+| `backend/.env` | `DB_IDLE_TIMEOUT_MS` | `30000` | Idle client timeout (ms) |
+| `backend/.env` | `JWT_SECRET` | *(generated locally)* | HS256 secret (≥ 32 bytes) |
+| `backend/.env` | `CORS_ORIGINS` | `http://localhost:5173` | Exact allowed browser origins |
+| `backend/.env` | `SIMULATOR_INTERVAL_MS` | `2500` | Auto-simulator cadence (ms) |
+| `backend/.env` | `PERF_LOG_ENABLED` | `true` (`false` in `test`) | Sampled/slow structured perf logs |
+| `backend/.env` | `PERF_SLOW_THRESHOLD_MS` | `250` | Slow-tick/upgrade warn threshold |
+| `backend/.env` | `PERF_SAMPLE_EVERY` | `25` | Periodic sample cadence |
+| `backend/.env` | `GEMINI_API_KEY` | *(optional)* | Server-side Gemini key |
+| `backend/.env` | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Configurable Gemini model ID |
+| `frontend/.env` | `VITE_API_BASE_URL` | `http://localhost:3000/api` | Public REST API base URL |
+| `frontend/.env` | `VITE_WS_URL` | `ws://localhost:3000/ws` | Public native WebSocket URL |
+| `frontend/.env` | `VITE_WS_STALE_TIMEOUT_MS` | `10000` | Ball-stream stale threshold (min `3000`) |
 
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the complete reference including simulator, WebSocket, throttling, and AI quota budgets.
+Complete reference in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-## Testing
+## Commands & Testing
 
 ```bash
-pnpm typecheck          # Strict TypeScript checks (backend & frontend)
-pnpm lint               # ESLint checks (backend & frontend)
-pnpm build              # Production builds (backend & frontend)
-pnpm test:backend       # Backend Jest unit tests
-pnpm test:backend:e2e   # Backend live PostgreSQL E2E tests (uses krikbuzz_live_test)
-pnpm test:frontend      # Frontend Vitest + React Testing Library tests
-node scripts/load-test/ws-load-test.mjs --clients 50 --min-balls 10 --reconnect-count 10
+pnpm dev                  # Backend + frontend dev servers
+pnpm dev:backend          # Backend only
+pnpm dev:frontend         # Frontend only
+pnpm db:up                # Start local PostgreSQL 17
+pnpm db:migrate           # Run TypeORM migrations
+pnpm db:migrate:show      # Show migration status
+pnpm db:seed:admin        # Explicitly seed an ADMIN user
+pnpm typecheck            # Strict TypeScript checks
+pnpm lint                 # ESLint checks
+pnpm build                # Production builds
+pnpm test:backend         # Backend Jest unit tests (17 suites, 75/75)
+pnpm test:backend:e2e     # Live PG E2E tests (9 suites, 40/40, uses krikbuzz_live_test)
+pnpm test:frontend        # Frontend Vitest + RTL tests (8 files, 37/37)
+node --test scripts/load-test/ws-load-test.test.mjs  # Benchmark methodology tests (9/9)
 ```
 
-Latest verified baseline (Phase P10, commit `526aa95`): **130/130 automated tests passing** (`65` backend unit across 15 suites, `39` backend PostgreSQL E2E across 9 suites, `26` frontend across 7 files).
+### WebSocket Benchmark
 
-## Engineering Highlights
+```powershell
+node scripts/load-test/ws-load-test.mjs `
+  --api-url http://127.0.0.1:3000/api `
+  --ws-url ws://127.0.0.1:3000/ws `
+  --clients 50 `
+  --min-balls 15 `
+  --reconnect-count 10 `
+  --reconnect-gap-balls 6 `
+  --post-replay-balls 2
+```
 
-- Single canonical `DeliveryProcessorService` using PostgreSQL `FOR UPDATE` row locking across automatic simulation, admin simulation, and prediction locking.
-- Strictly increasing integer `seq` values that never reset across match cycles, enabling race-safe reconnect replay (`REPLAYING` buffer → high-water mark `H` → `LIVE`).
-- Post-commit event publication through `BallEventBusService` — failed transactions never broadcast.
-- External Gemini calls run outside database locks and pass through a persistent PostgreSQL quota manager (`ai_quota_usage`, `America/Los_Angeles` daily reset, interactive minute reserve).
-- Cycle-scoped frontend initialization (`?cycleNumber=<n>`) prevents downloading unbounded historical match cycles on page load while keeping full `?since=<seq>` replay intact.
-- Single mounted React panel instances across responsive layouts with zero `axe-core` violations on tested home, desktop match, and mobile match views.
+**Latest Verified Automated Baseline:** **161/161 passing** (`75` backend unit, `40` backend PG E2E, `37` frontend, `9` benchmark methodology; `0` Gemini quota consumed).
+
+**Production Benchmark Snapshot (commit `5ba2e2e`, `50` clients × `15` live balls + `10` reconnects):**
+- Connections: `50/50` (`0` failed, `0` unexpected closes) — **PASS**
+- Live integrity (`seq 5179–5193`): `750/750` (`0` missing, `0` duplicate, `0` out-of-order) — **PASS**
+- Reconnect replay (`5194–5199` + 2 live to `5201`): `80/80` (`0` missing/dup/OOO, avg `1710ms`, max `1767ms`) — **PASS**
+- Simulator persisted intervals: `min 2499ms / avg 2500ms / max 2501ms` (`0` > `3000ms`) — **PASS**
+- Raw `createdAt`→client latency: `avg 1579ms / p95 1916ms / max 2343ms` (clock offset est. `1227–1519ms`, uncertainty `292ms`, baseline unverified; conditional max latency estimate **`824–1116ms`**; maximum inter-client fan-out spread **`438ms`** — **not** end-to-end latency) — **INCONCLUSIVE**
+
+*Note:* Earlier manual production checks (pre-`5ba2e2e`) verified predictions/leaderboard settlement (`6–10` pick → `9` runs → `10` pts, rank `1`), cross-session fan chat & HTTP `422` moderation, Ask the Match grounding (`142/4`, `17.2` ov, `8.19` RR; unsupported bowling speed; prompt injection), and physical offline/reconnect recovery (`3029 → 3056`, Cycle `13→14`). Full breakdown and exact `M1`–`M7` / `G1`–`G2` / Bonus statuses in [docs/TESTING.md](docs/TESTING.md).
+
+## Deployment Overview
+
+- **Frontend:** Vercel Free Tier (`frontend/vercel.json` SPA rewrite; `frontend/public/_redirects` preserved for Render Static Site compatibility).
+- **Backend + WebSocket:** Render Free Tier (`pnpm install --frozen-lockfile && pnpm build:backend`, start `pnpm --filter backend start:prod`, health check `/api/health`).
+- **Database:** Neon Free Tier PostgreSQL 17 with strict TLS (`rejectUnauthorized: true`).
+- **AI:** Google Gemini Free Tier (`gemini-3.5-flash-lite`).
+- **CI:** GitHub Actions (`.github/workflows/ci.yml`) running install, `typecheck`, `lint`, `build`, sequential unit/frontend tests, migrations, and isolated PG E2E tests.
 
 ## Known Limitations
 
-- Free-tier Gemini limits prevent one independent LLM request per ball; commentary is batched and falls back to deterministic `TEMPLATE` lines (not LLM-generated).
-- WebSocket room registry, chat/Q&A rate limiters, and Q&A cache are single-instance in-memory structures.
-- JWT is stored in `localStorage` to persist reloads without cookie/refresh endpoints (mitigated by strict plain-text rendering and zero `dangerouslySetInnerHTML`).
-- Free hosting sleep may suspend continuous simulation and drop WebSocket connections (mitigated by reconnect replay).
-- Four transitive/scalar dependency advisories remain under `pnpm audit --prod`.
-- GitHub Actions CI is configured but has not yet executed remotely.
-
-See [docs/ENGINEERING.md](docs/ENGINEERING.md) for trade-offs and a 100,000-fan scalability analysis.
+- Render Free Tier sleeps when idle (30–60s cold starts, dropped WebSockets; continuous 24/7 ticking is **not** guaranteed).
+- Remote HTTP `Date` headers and PostgreSQL `now()` may originate from different clocks, so absolute `≤ 1000ms` production end-to-end latency is honestly reported as **`INCONCLUSIVE`**.
+- Earlier benchmarks observed transient external TCP connection timeouts (e.g., `1/50` handshake failure prior to `5ba2e2e`, and transient `github.com:443` push timeout).
+- Deployment-time sequence-gap warnings were observed in production logs; temporary instance overlap during rolling deploys is a **hypothesis**, not a confirmed root cause.
+- Free-tier Gemini quota prevents one independent LLM request per ball; commentary is batched and falls back to deterministic `TEMPLATE` lines (not LLM-generated).
+- Single-instance in-memory WebSocket registry, metadata cache, chat/Q&A rate limiters, and Q&A cache (see [docs/ENGINEERING.md](docs/ENGINEERING.md) for proposed 100k-fan architecture).
+- Four unresolved advisories under `pnpm audit --prod` (`1 high` `frontend>zod <4.6.6`, `3 moderate` `typeorm>glob/minimatch`) and Vite `vendor-antd` chunk advisory (`573.12 kB` raw / `185.03 kB` gzip).
+- Remote status of the latest GitHub Actions run is not independently verified from this workspace.
 
 ## Documentation Index
 
-- [Architecture Overview](docs/ARCHITECTURE.md) — module boundaries, sequence diagrams, replay handoff, and failure handling.
+- [Architecture Overview](docs/ARCHITECTURE.md) — module boundaries, diagrams, replay handoff, offline reliability, telemetry.
 - [API Reference](docs/API.md) — complete REST and WebSocket contracts with examples.
-- [Database Reference](docs/DATABASE.md) — ER diagram, tables, constraints, indexes, transactions, and migrations.
-- [Testing & Verification](docs/TESTING.md) — acceptance matrix, browser tests, `axe-core`, load tests, and AI verification.
-- [Engineering Decisions](docs/ENGINEERING.md) — architectural rationale, trade-offs, and 100,000-fan scalability analysis.
-- [Deployment Guide](docs/DEPLOYMENT.md) — complete env reference, Render + Neon deployment steps, and troubleshooting.
+- [Database Reference](docs/DATABASE.md) — ER diagram, tables, constraints, `EXPLAIN ANALYZE` plans, pool tuning, migrations.
+- [Testing & Verification](docs/TESTING.md) — 161-test baseline, assignment acceptance matrix, `5ba2e2e` production benchmark, Gemini tests.
+- [Engineering Decisions](docs/ENGINEERING.md) — ADRs, P12.5.3 optimizations, telemetry samples, 100k-fan scalability analysis.
+- [Deployment Guide](docs/DEPLOYMENT.md) — Vercel/Render/Neon setup, full env reference, troubleshooting.
 
-## License and Attribution
+## License
 
-No `LICENSE` file is currently present in this repository. All rights remain reserved by the project author unless a license is explicitly added. All simulated team names are generic public cricket nations paired with fictional squad rosters; no third-party trademarks or copyrighted sports broadcast assets are used.
+No `LICENSE` file is currently present in this repository. All rights remain reserved by the project author unless a license is explicitly added. All simulated squads use fictional player rosters with no copyrighted broadcast assets.

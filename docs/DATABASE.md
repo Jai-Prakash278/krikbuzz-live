@@ -2,7 +2,8 @@
 
 ## 1. Overview
 
-- **Engine:** PostgreSQL 17 (`postgres:17-alpine` locally via Docker Compose on `127.0.0.1:5433`; Neon free-tier PostgreSQL planned for production with TLS).
+- **Engine:** PostgreSQL 17 (`postgres:17-alpine` locally via Docker Compose on `127.0.0.1:5433`; Neon Free Tier PostgreSQL in production with strict TLS `ssl: { rejectUnauthorized: true }`).
+- **Connection Pool (P12.5.3):** Conservative configurable defaults via `database.config.ts` / `app.module.ts`: `DB_POOL_MAX=15`, `DB_CONNECTION_TIMEOUT_MS=8000`, `DB_IDLE_TIMEOUT_MS=30000`, `keepAlive: true`, `keepAliveInitialDelayMillis: 10000`.
 - **ORM:** TypeORM `0.3.31` with parameterized queries everywhere.
 - **Schema Management:** Strictly migration-driven (`synchronize: false` in `app.module.ts`, `data-source.ts`, and `seed-admin.ts`).
 - **Database Isolation:** Local dev database `krikbuzz_live`; automated tests target `krikbuzz_live_test` and assert `SELECT current_database()` before destructive cleanup.
@@ -167,11 +168,22 @@ erDiagram
 
 ---
 
-## 6. Indexing Strategy & Verified `EXPLAIN` Plans
+## 6. Indexing Strategy, Query Optimization & Verified `EXPLAIN` Plans
 
-Measured during Phase P10 on `krikbuzz_live` (`2,444` persisted balls across `11` cycles):
-- **Replay (`seq > 2000 ORDER BY seq ASC`):** Uses `Bitmap Index Scan on "UQ_balls_match_seq"` (`cost=15.41..99.98`).
-- **Commentary worker (`commentary_status = 'PENDING' ORDER BY seq ASC LIMIT 12`):** Uses `Index Scan using "IDX_balls_commentary_worker"` (`cost=0.28..26.00`).
+In Phase P12.5.3, `DeliveryProcessorService` replaced both unindexed `WHERE innings_id = ...` ball queries with composite-index lookups on `(match_id, cycle_number, innings_number[, over_number])`. Semantic equivalence is guaranteed by `UQ_innings_match_cycle_number` (`UNIQUE (match_id, cycle_number, innings_number)`), requiring **zero database schema migrations**.
+
+Measured locally via `EXPLAIN (ANALYZE, BUFFERS)` on `krikbuzz_live` (`7,736` ball rows across `32` cycles):
+
+| Query | Before (`innings_id`) | After (Composite Index) | Buffer Reads | Exec Time |
+| --- | --- | --- | ---: | ---: |
+| Over delivery count | `Seq Scan on balls` (`7,733` removed, cost `416.97`) | `Index Only Scan using "IDX_balls_over_lookup"` (cost `4.34`) | `303 → 4` (**75× fewer**) | `1.040ms → 0.078ms` (**13.3× faster**) |
+| Bowler legal balls | `Seq Scan on balls` + Sort (`7,668` removed, cost `397.99`) | `Index Scan using "IDX_balls_over_lookup"` + `HashAggregate` (cost `58.66`) | `306 → 13` (**23.5× fewer**) | `0.826ms → 0.077ms` (**10.7× faster**) |
+
+Combined with `MatchMetadataCacheService` (immutable `Team`/`Player` squads), SQL statements inside the delivery transaction dropped from **`11 → 7`** on normal balls and **`15 → 11`** on over-completion balls.
+
+Earlier Phase P10 `EXPLAIN` checks (`2,444` balls across `11` cycles) also verified:
+- **Replay (`seq > 2000 ORDER BY seq ASC`):** `Bitmap Index Scan on "UQ_balls_match_seq"` (`cost=15.41..99.98`).
+- **Commentary worker (`commentary_status = 'PENDING' ORDER BY seq ASC LIMIT 12`):** `Index Scan using "IDX_balls_commentary_worker"` (`cost=0.28..26.00`).
 - Other composite indexes cover settlement (`IDX_predictions_settlement`), leaderboard aggregation (`IDX_predictions_leaderboard`), user picks (`IDX_predictions_user_history`), and cursor chat history (`IDX_chat_messages_match_history`).
 
 ---

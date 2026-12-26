@@ -1,9 +1,14 @@
 # Krikbuzz Live — API Reference
 
-- **Base URL (local):** `http://localhost:3000/api`
-- **WebSocket URL (local):** `ws://localhost:3000/ws?matchId=demo&since=0`
-- **Swagger UI (local):** `http://localhost:3000/api/docs`
+- **Production Base URL:** `https://krikbuzz-live-backend-95ib.onrender.com/api`
+- **Production WebSocket URL:** `wss://krikbuzz-live-backend-95ib.onrender.com/ws?matchId=demo&since=0`
+- **Production Swagger UI:** `https://krikbuzz-live-backend-95ib.onrender.com/api/docs`
+- **Local Base URL:** `http://localhost:3000/api`
+- **Local WebSocket URL:** `ws://localhost:3000/ws?matchId=demo&since=0`
+- **Local Swagger UI:** `http://localhost:3000/api/docs`
 - **Content-Type:** `application/json`
+
+No breaking REST or WebSocket contract changes were introduced in P12.2–P12.5.3.
 
 ## Global Conventions
 
