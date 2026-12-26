@@ -1,239 +1,297 @@
-# Krikbuzz Live — API Contract
+# Krikbuzz Live — API Reference
 
-Base URL (local development): `http://localhost:3000/api`
-Interactive OpenAPI / Swagger UI: `http://localhost:3000/api/docs`
-
-> **Phase P7 Status:** Health, authentication, matches, ball history replay, admin simulation, native WebSocket broadcasting (`/ws`), over predictions/settlement/leaderboard, persistent fan chat with Gemini AI moderation, **quota-aware batched AI ball-by-ball commentary, and grounded Ask the Match Q&A** are **implemented**. Full frontend match centre UI and optional innings summaries are **planned** for Phase P8.
-
-## Endpoint Summary
-
-| Method | Path | Auth / Role | Status |
-| --- | --- | --- | --- |
-| `GET` | `/api/health` | Public | **Implemented (P1)** |
-| `POST` | `/api/auth/signup` | Public (5 req/min/IP) | **Implemented (P2)** |
-| `POST` | `/api/auth/login` | Public (10 req/min/IP) | **Implemented (P2)** |
-| `GET` | `/api/auth/me` | Bearer (authenticated) | **Implemented (P2 — supporting)** |
-| `GET` | `/api/matches` | Public | **Implemented (P3)** |
-| `GET` | `/api/matches/:id` | Public | **Implemented (P3 — supporting)** |
-| `GET` | `/api/matches/:id/balls?since=<seq>` | Public | **Implemented (P3)** |
-| `POST` | `/api/matches/:id/simulate` | Bearer (`ADMIN` only) | **Implemented (P3)** |
-| `WS` | `/ws?matchId=<id>&since=<seq>` | Public (native RFC 6455) | **Implemented (P4)** |
-| `POST` | `/api/matches/:id/predictions` | Bearer (`FAN` only) | **Implemented (P5)** |
-| `GET` | `/api/matches/:id/predictions/window` | Public | **Implemented (P5 — supporting)** |
-| `GET` | `/api/matches/:id/predictions/me` | Bearer (authenticated) | **Implemented (P5 — supporting)** |
-| `GET` | `/api/matches/:id/leaderboard` | Public | **Implemented (P5)** |
-| `POST` | `/api/matches/:id/chat` | Bearer (`FAN` / `ADMIN`, 5/10s/user) | **Implemented (P6)** |
-| `GET` | `/api/matches/:id/chat` | Public | **Implemented (P6 — supporting)** |
-| `GET` | `/api/matches/:id/commentary?since=&limit=` | Public | **Implemented (P7 — supporting)** |
-| `POST` | `/api/matches/:id/ask` | Bearer (`FAN` / `ADMIN`, 3/60s/user) | **Implemented (P7)** |
-
----
+- **Base URL (local):** `http://localhost:3000/api`
+- **WebSocket URL (local):** `ws://localhost:3000/ws?matchId=demo&since=0`
+- **Swagger UI (local):** `http://localhost:3000/api/docs`
+- **Content-Type:** `application/json`
 
 ## Global Conventions
 
 ### Authentication
-Protected endpoints require Bearer JWT tokens (HS256):
+Protected routes require Bearer JWT tokens signed with `HS256` (payload: `{ sub: "<user-uuid>", role: "FAN" | "ADMIN" }`):
 ```http
 Authorization: Bearer <token>
 ```
-- Payload: `{ sub: "<user-uuid>", role: "FAN" | "ADMIN" }`.
-- Server always checks that the user still exists in PostgreSQL and resolves authorization from the **current database role**.
-- Missing/invalid/expired/forged tokens → `401 Unauthorized`. Wrong role → `403 Forbidden`.
+The server queries PostgreSQL on every authenticated request to confirm the user still exists and enforce their **current database role**. Missing/invalid/expired/forged tokens return `401`; insufficient role returns `403`.
+
+### Validation & Error Format
+Global `ValidationPipe` enforces `whitelist: true`, `forbidNonWhitelisted: true`, and `transform: true` (unexpected fields return `400`).
+
+All HTTP errors use a consistent shape from `AllExceptionsFilter`:
+```json
+{
+  "statusCode": 400,
+  "error": "Bad Request",
+  "message": "Question cannot be empty",
+  "path": "/api/matches/demo/ask",
+  "timestamp": "2026-12-26T05:30:00.000Z"
+}
+```
+In `production`, `500`/unhandled errors return `"Internal server error"` with no stack trace, SQL, or credentials. Safe `503 Service Unavailable` operational messages (e.g., chat moderation unavailable) are preserved.
+
+### Rate Limits
+| Scope | Limit | Status |
+| --- | --- | --- |
+| Global default (IP) | `100` req / `60s` (`THROTTLE_LIMIT`) | `429` |
+| `POST /api/auth/signup` (IP) | `5` req / `60s` (`SIGNUP_THROTTLE_LIMIT`) | `429` |
+| `POST /api/auth/login` (IP) | `10` req / `60s` (`LOGIN_THROTTLE_LIMIT`) | `429` |
+| `POST /api/matches/:id/predictions` (IP) | `30` req / `60s` (`PREDICTION_THROTTLE_LIMIT`) | `429` |
+| `POST /api/matches/:id/chat` (per `userId`) | `5` attempts / rolling `10s` (all matches) | `429` + `Retry-After` |
+| `POST /api/matches/:id/ask` (per `userId`) | `3` requests / rolling `60s` | `429` + `Retry-After` |
+| `GET /api/health` | Exempt (`@SkipThrottle()`) | — |
 
 ---
 
-## Implemented Endpoints
+## Endpoint Summary
+
+| Method | Path | Auth / Role | Category |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | Public | Mandatory |
+| `POST` | `/api/auth/signup` | Public | Mandatory |
+| `POST` | `/api/auth/login` | Public | Mandatory |
+| `GET` | `/api/auth/me` | Bearer (`FAN`/`ADMIN`) | Supporting |
+| `GET` | `/api/matches` | Public | Mandatory |
+| `GET` | `/api/matches/:id` | Public | Supporting |
+| `GET` | `/api/matches/:id/balls` | Public | Mandatory |
+| `POST` | `/api/matches/:id/simulate` | Bearer (`ADMIN` only) | Mandatory |
+| `POST` | `/api/matches/:id/predictions` | Bearer (`FAN` only) | Mandatory |
+| `GET` | `/api/matches/:id/predictions/window` | Public | Supporting |
+| `GET` | `/api/matches/:id/predictions/me` | Bearer (`FAN`/`ADMIN`) | Supporting |
+| `GET` | `/api/matches/:id/leaderboard` | Public | Mandatory |
+| `POST` | `/api/matches/:id/chat` | Bearer (`FAN`/`ADMIN`) | Mandatory |
+| `GET` | `/api/matches/:id/chat` | Public | Supporting |
+| `GET` | `/api/matches/:id/commentary` | Public | Supporting |
+| `POST` | `/api/matches/:id/ask` | Bearer (`FAN`/`ADMIN`) | Mandatory |
+| `WS` | `/ws?matchId=<id>&since=<seq>` | Public (native RFC 6455) | Mandatory |
+
+---
+
+## REST Endpoints
 
 ### `GET /api/health`
-Public liveness probe. Exempt from rate limiting. Returns exact `{"status":"ok"}`.
+Public liveness probe.
+- **200 OK:** `{"status":"ok"}`
 
 ### `POST /api/auth/signup`
-Register a new `FAN` account (5 req/min/IP). Returns HTTP `201` with `{ token, user }`. Rejects duplicate email (`409`), role/passwordHash injection (`400`), passwords < 8 chars or > 72 UTF-8 bytes (`400`).
-
-### `POST /api/auth/login`
-Authenticate (10 req/min/IP). Returns HTTP `200` with `{ token, user }`. Unknown email and wrong password return identical HTTP `401` `"Invalid email or password"`.
-
-### `GET /api/auth/me` *(Supporting)*
-Returns `{ id, name, email, role }` for a valid Bearer token (`401` otherwise).
-
-### `GET /api/matches`
-Public endpoint returning all available matches (including always-live `demo`) with current score, overs (string, e.g. `"4.2"`), run rates, target, and latest integer sequence number.
-
-**Response `200 OK`:**
-```json
-{
-  "matches": [
-    {
-      "id": "demo",
-      "teamA": { "id": "<uuid>", "name": "India", "shortName": "IND" },
-      "teamB": { "id": "<uuid>", "name": "Australia", "shortName": "AUS" },
-      "format": "T20",
-      "status": "LIVE",
-      "currentCycle": 1,
-      "currentInningsNumber": 1,
-      "maxOvers": 20,
-      "battingTeamShortName": "IND",
-      "bowlingTeamShortName": "AUS",
-      "score": 16,
-      "wickets": 1,
-      "extras": 2,
-      "legalBalls": 11,
-      "overs": "1.5",
-      "currentRunRate": 8.73,
-      "targetRuns": null,
-      "requiredRunRate": null,
-      "latestSeq": 13,
-      "resultSummary": null,
-      "winnerTeamId": null
-    }
-  ]
-}
-```
-
-### `GET /api/matches/:id` *(Supporting)*
-Returns a single `MatchSummaryDto` object or HTTP `404` if not found.
-
-### `GET /api/matches/:id/balls?since=<seq>`
-Exact assignment replay endpoint. Returns **every** persisted delivery with `seq > since` ordered by `seq ASC`, including deliveries from previous match cycles. Never truncates or limits the replay response.
-
-- `since` defaults to `0` when omitted.
-- Negative, decimal, scientific-notation, non-numeric, empty, or unsafe integer values return HTTP `400`.
-- Unknown match returns HTTP `404`.
-- No newer deliveries returns `{"balls":[]}`.
-
-**Response `200 OK`:**
-```json
-{
-  "balls": [
-    {
-      "id": "<uuid>",
-      "matchId": "demo",
-      "cycleNumber": 1,
-      "inningsNumber": 1,
-      "seq": 1,
-      "overNumber": 0,
-      "deliveryInOver": 1,
-      "overs": "0.1",
-      "batterId": "<uuid>",
-      "batterName": "Aarav Sharma",
-      "bowlerId": "<uuid>",
-      "bowlerName": "Lachlan Price",
-      "outcome": "FOUR",
-      "batterRuns": 4,
-      "extraRuns": 0,
-      "totalRuns": 4,
-      "isLegal": true,
-      "isWicket": false,
-      "scoreAfter": 4,
-      "wicketsAfter": 0,
-      "legalBallsAfter": 1,
-      "commentary": "Aarav Sharma scores four runs off Lachlan Price. Score moves to 4/0.",
-      "commentarySource": "TEMPLATE",
-      "commentaryStatus": "PENDING",
-      "commentaryModel": null,
-      "commentaryUpdatedAt": "2026-12-25T11:20:00.000Z",
-      "createdAt": "2026-12-25T11:20:00.000Z"
-    }
-  ]
-}
-```
-
-### `POST /api/matches/:id/simulate` *(ADMIN only)*
-Triggers one additional simulated delivery using the same canonical transactional delivery processor as the automatic scheduler.
-- Guest → `401 Unauthorized`
-- `FAN` → `403 Forbidden`
-- Unknown match → `404 Not Found`
-- Clients cannot supply arbitrary runs, wickets, or sequence numbers.
-
-**Response `200 OK`:**
-```json
-{
-  "ball": { "...BallDto..." },
-  "match": { "...MatchSummaryDto..." }
-}
-```
-
-### `WS /ws?matchId=<id>&since=<seq>` *(Implemented — Native RFC 6455, no Socket.IO)*
-Attached directly to the NestJS HTTP server on the same port (no `/api` prefix). Supports `wss://` automatically behind TLS termination.
-
-**Query Parameters:**
-- `matchId` *(required)*: Match public ID (e.g. `demo`). Duplicates/invalid formats → HTTP `400`; unknown match → HTTP `404`.
-- `since` *(optional, default `0`)*: Non-negative safe integer replay cursor. Negative, decimal, malformed, duplicate, or future (`since > latestSeq`) values → HTTP `400`.
-- Browser `Origin` header is validated against `CORS_ORIGINS` (`403` if disallowed). Non-browser native clients with no `Origin` header are allowed.
-- Invalid paths (e.g. `/api/ws`, `/ws/`) → HTTP `404`.
-
-**Ball Event Payload (exact flat JSON, top-level integer `seq`):**
-```json
-{
-  "type": "ball",
-  "id": "<uuid>",
-  "matchId": "demo",
-  "cycleNumber": 1,
-  "inningsNumber": 1,
-  "seq": 25,
-  "overNumber": 3,
-  "deliveryInOver": 6,
-  "overs": "4.0",
-  "batterId": "<uuid>",
-  "batterName": "Aarav Sharma",
-  "bowlerId": "<uuid>",
-  "bowlerName": "Lachlan Price",
-  "outcome": "FOUR",
-  "batterRuns": 4,
-  "extraRuns": 0,
-  "totalRuns": 4,
-  "isLegal": true,
-  "isWicket": false,
-  "scoreAfter": 40,
-  "wicketsAfter": 1,
-  "legalBallsAfter": 24,
-  "createdAt": "2026-12-25T10:00:00.000Z"
-}
-```
-- Replays every persisted delivery with `seq > since` in ascending order before transitioning atomically to live broadcasts.
-- Does not accept client-to-server commands or ball events (closed with `1008`).
-
-### `POST /api/matches/:id/predictions` *(Implemented — `FAN` only)*
-Submit a runs-per-over prediction for the next eligible **zero-based** over (`0` = 1st over, `19` = 20th over). Frontend displays `over + 1`.
-- Request: `{ "innings": 1, "over": 7, "bucket": "6-10" }` (optional `cycleNumber` guards against stale submissions across match restarts; defaults to current cycle when omitted).
-- Predictions are **immutable** (no edit/delete endpoints). One prediction per user per `(match, cycle, innings, over)`.
-- Locks immediately when the first delivery of the target over commits (including wides/no-balls), serialized by the same `matches` row `FOR UPDATE` lock as delivery processing.
-- Response `201 Created`: `{ id, matchId, cycleNumber, innings, over, bucket, status, actualRuns, actualBucket, points, settledAt, createdAt }`.
-- Errors: `400` invalid DTO/bucket, `401` guest, `403` ADMIN, `404` unknown match, `409` duplicate / closed window / stale cycle / ineligible over.
-
-### `GET /api/matches/:id/predictions/window` *(Supporting — Public)*
-Returns authoritative eligibility: `{ matchId, cycleNumber, innings, over, isOpen, allowedBuckets }`.
-
-### `GET /api/matches/:id/predictions/me?cycleNumber=<n>` *(Supporting — Bearer)*
-Returns only the authenticated user's predictions for the current (or specified) cycle.
-
-### `GET /api/matches/:id/leaderboard?cycleNumber=<n>` *(Implemented — Public)*
-SQL-aggregated cycle leaderboard (`SUM` + conditional counts over `SETTLED` predictions only; `CANCELLED` and `PENDING` excluded from points). Never exposes email or `passwordHash`.
-- Tie-breaking: `points DESC, correctPredictions DESC, name ASC, userId ASC`.
-- Real-time WS events (`leaderboard`, `prediction_window`) do **not** advance the ball `seq` cursor and are not replayed on reconnect — clients refetch REST state on reconnect.
-
-### `POST /api/matches/:id/chat` *(Implemented — Bearer `FAN` / `ADMIN`)*
-Submits a fan chat message for AI moderation (Google Gemini free tier, `@google/genai`). Maximum **5 submission attempts per authenticated user per rolling 10-second window** (across all matches).
-- Request: `{ "text": "What a brilliant six!" }` (trimmed, non-empty, max 500 chars).
-- Response `201 Created`: `{ id, matchId, cycleNumber, user: { id, name }, text, createdAt }` (broadcast via WS `type: "chat"` only after commit).
-- Errors: `400` invalid DTO, `401` guest, `404` unknown match, `422` rejected by AI moderation (never persisted/broadcast), `429` rate limit exceeded (includes `Retry-After`), `503` moderation temporarily unavailable (missing key, timeout, quota, malformed output — fail-closed, never silently approved).
-
-### `GET /api/matches/:id/chat?limit=<1..100>&cursor=<opaque>` *(Supporting — Public)*
-Returns recent approved messages ordered newest-first (`created_at DESC, id DESC`) with composite cursor pagination (`nextCursor`). Default `limit` is `50`, max `100`. Never exposes emails or `passwordHash`. Messages persist across match cycles.
-- WS `chat` events are ephemeral notifications and never advance the ball replay cursor; clients refresh recent history on reconnect and deduplicate by message `id`.
-
-### `GET /api/matches/:id/commentary?since=<seq>&limit=<1..100>` *(Supporting — Public)*
-Returns persisted commentary lines ordered by `seq ASC` for reconnect recovery. Each ball immediately receives deterministic `TEMPLATE` commentary on commit (`commentaryStatus: "PENDING"`), and the asynchronous batched Gemini worker updates eligible recent balls to `commentarySource: "AI"` (`commentaryStatus: "GENERATED"`). When quota or Gemini is unavailable, `TEMPLATE` fallback commentary is preserved (`commentaryStatus: "FALLBACK"`).
-- **Note:** Deterministic `TEMPLATE` fallback commentary is **not** LLM-generated and does not satisfy a strict per-ball LLM commentary requirement under free-tier quotas.
-- Real-time WS `type: "commentary"` events (`{ type: "commentary", matchId, cycleNumber, seq, commentary, source, updatedAt }`) never advance the ball `seq` replay cursor.
-
-### `POST /api/matches/:id/ask` *(Implemented — Bearer `FAN` / `ADMIN`)*
-Grounded Q&A over authoritative PostgreSQL match statistics with optional Gemini phrasing (`gemini-3.5-flash-lite`). Maximum **3 questions per authenticated user per rolling 60-second window**.
-- Request: `{ "question": "What is the current score?" }` (trimmed, non-empty, max 500 chars).
-- Response `200 OK`:
+Registers a new `FAN` account (never accepts `role` or `passwordHash`).
+- **Request:**
+  ```json
+  { "name": "Cricket Fan", "email": "fan@example.com", "password": "StrongPassword123!" }
+  ```
+- **Rules:** `name` trimmed non-empty (`<= 100`), `email` normalized (`trim + lowercase`, `<= 254`), `password` min `8` chars and max `72` UTF-8 bytes.
+- **201 Created:**
   ```json
   {
-    "answer": "AUS are 34/0 after 3.3 overs in the second innings.",
+    "token": "<jwt-access-token>",
+    "user": { "id": "<uuid>", "name": "Cricket Fan", "email": "fan@example.com", "role": "FAN" }
+  }
+  ```
+- **Errors:** `400` validation failure, `409` duplicate email (case-insensitive & concurrent-safe), `429` rate limit.
+
+### `POST /api/auth/login`
+Authenticates an existing user. Unknown email and wrong password return an identical generic `401`.
+- **Request:**
+  ```json
+  { "email": "fan@example.com", "password": "StrongPassword123!" }
+  ```
+- **200 OK:** Same `{ token, user }` structure as signup.
+- **Errors:** `400` validation, `401` `"Invalid email or password"`, `429` rate limit.
+
+### `GET /api/auth/me` *(Supporting)*
+Returns current safe user profile for session restoration.
+- **200 OK:** `{ "id": "<uuid>", "name": "Cricket Fan", "email": "fan@example.com", "role": "FAN" }`
+- **Errors:** `401` missing/invalid/expired token or deleted user.
+
+### `GET /api/matches`
+Lists available matches including public match ID `demo`.
+- **200 OK:**
+  ```json
+  {
+    "matches": [
+      {
+        "id": "demo",
+        "teamA": { "id": "<uuid>", "name": "India", "shortName": "IND" },
+        "teamB": { "id": "<uuid>", "name": "Australia", "shortName": "AUS" },
+        "format": "T20",
+        "status": "LIVE",
+        "currentCycle": 1,
+        "currentInningsNumber": 1,
+        "maxOvers": 20,
+        "battingTeamShortName": "IND",
+        "bowlingTeamShortName": "AUS",
+        "score": 16,
+        "wickets": 1,
+        "extras": 2,
+        "legalBalls": 11,
+        "overs": "1.5",
+        "currentRunRate": 8.73,
+        "targetRuns": null,
+        "requiredRunRate": null,
+        "latestSeq": 13,
+        "resultSummary": null,
+        "winnerTeamId": null
+      }
+    ]
+  }
+  ```
+
+### `GET /api/matches/:id` *(Supporting)*
+Returns a single `MatchSummaryDto` object or `404` if not found.
+
+### `GET /api/matches/:id/balls`
+Returns persisted deliveries ordered by `seq ASC`.
+- **Query Params:**
+  - `since` *(optional, default `0`)* — non-negative safe integer; returns deliveries with `seq > since`.
+  - `cycleNumber` *(optional supporting param)* — positive safe integer. Used by the frontend for efficient current-cycle initialization. **Omitting `cycleNumber` preserves the complete historical replay contract across all match cycles without truncation.**
+- **200 OK:**
+  ```json
+  {
+    "balls": [
+      {
+        "id": "<uuid>",
+        "matchId": "demo",
+        "cycleNumber": 1,
+        "inningsNumber": 1,
+        "seq": 1,
+        "overNumber": 0,
+        "deliveryInOver": 1,
+        "overs": "0.1",
+        "batterId": "<uuid>",
+        "batterName": "Aarav Sharma",
+        "bowlerId": "<uuid>",
+        "bowlerName": "Lachlan Price",
+        "outcome": "FOUR",
+        "batterRuns": 4,
+        "extraRuns": 0,
+        "totalRuns": 4,
+        "isLegal": true,
+        "isWicket": false,
+        "scoreAfter": 4,
+        "wicketsAfter": 0,
+        "legalBallsAfter": 1,
+        "commentary": "Aarav Sharma scores four runs off Lachlan Price. Score moves to 4/0.",
+        "commentarySource": "TEMPLATE",
+        "commentaryStatus": "PENDING",
+        "commentaryModel": null,
+        "commentaryUpdatedAt": "2026-12-25T11:20:00.000Z",
+        "createdAt": "2026-12-25T11:20:00.000Z"
+      }
+    ]
+  }
+  ```
+- **Errors:** `400` invalid `since` or `cycleNumber`, `404` unknown match.
+
+### `POST /api/matches/:id/simulate` *(ADMIN only)*
+Advances the match by one delivery using the same transactional processor as the automatic simulator. No request body required.
+- **200 OK:** `{ "ball": { ...BallDto }, "match": { ...MatchSummaryDto } }`
+- **Errors:** `401` guest, `403` `FAN` user, `404` unknown match.
+
+### `POST /api/matches/:id/predictions` *(FAN only)*
+Submits an immutable runs prediction for the next eligible **zero-based** over (`0` = 1st over, `19` = 20th over; UI displays `over + 1`).
+- **Request:**
+  ```json
+  { "innings": 1, "over": 7, "bucket": "6-10" }
+  ```
+  Optional `cycleNumber` guards against stale submissions across match cycle rollovers.
+- **Allowed `bucket` values:** `"0-5"`, `"6-10"`, `"11+"`.
+- **Scoring:** exact = `10`, adjacent = `3`, non-adjacent = `0`.
+- **201 Created:**
+  ```json
+  {
+    "id": "<uuid>",
+    "matchId": "demo",
+    "cycleNumber": 1,
+    "innings": 1,
+    "over": 7,
+    "bucket": "6-10",
+    "status": "PENDING",
+    "actualRuns": null,
+    "actualBucket": null,
+    "points": null,
+    "settledAt": null,
+    "createdAt": "2026-12-25T11:25:00.000Z"
+  }
+  ```
+- **Errors:** `400` invalid DTO/bucket, `401` guest, `403` `ADMIN`, `404` unknown match, `409` duplicate / closed window / stale cycle / ineligible over, `429` rate limit.
+
+### `GET /api/matches/:id/predictions/window` *(Supporting)*
+Returns `{ matchId, cycleNumber, innings, over, isOpen, allowedBuckets }`. `404` if match unknown.
+
+### `GET /api/matches/:id/predictions/me` *(Supporting — Bearer)*
+Optional query param `cycleNumber`. Returns `{ matchId, cycleNumber, predictions: PredictionResponseDto[] }` scoped strictly to the authenticated user.
+
+### `GET /api/matches/:id/leaderboard`
+Returns SQL-aggregated points for `SETTLED` predictions only (`PENDING` and `CANCELLED` excluded). Optional query param `cycleNumber` (defaults to current cycle).
+- **200 OK:**
+  ```json
+  {
+    "matchId": "demo",
+    "cycleNumber": 1,
+    "leaderboard": [
+      {
+        "rank": 1,
+        "userId": "<uuid>",
+        "name": "Alice Fan",
+        "points": 20,
+        "totalPredictions": 2,
+        "correctPredictions": 2,
+        "adjacentPredictions": 0,
+        "incorrectPredictions": 0
+      }
+    ]
+  }
+  ```
+- Tie-breaking: `points DESC, correctPredictions DESC, name ASC, userId ASC`. Never exposes emails or password hashes.
+
+### `POST /api/matches/:id/chat` *(Bearer `FAN` / `ADMIN`)*
+Submits a message for Gemini moderation before persisting and broadcasting.
+- **Request:** `{ "text": "What a brilliant six!" }` (trimmed, `1..500` chars).
+- **201 Created:**
+  ```json
+  {
+    "id": "<uuid>",
+    "matchId": "demo",
+    "cycleNumber": 1,
+    "user": { "id": "<uuid>", "name": "Cricket Fan" },
+    "text": "What a brilliant six!",
+    "createdAt": "2026-12-25T12:00:00.000Z"
+  }
+  ```
+- **Errors:** `400` invalid DTO, `401` guest, `404` unknown match, `422` abusive/rejected by moderation (never persisted/broadcast), `429` >5 attempts/10s/user (`Retry-After`), `503` moderation unavailable (fail-closed).
+
+### `GET /api/matches/:id/chat` *(Supporting)*
+Returns recent approved messages newest-first (`created_at DESC, id DESC`).
+- **Query Params:** `limit` (`1..100`, default `50`), `cursor` (opaque `nextCursor` string).
+- **200 OK:** `{ "matchId": "demo", "messages": [...], "nextCursor": "<opaque|null>" }`
+
+### `GET /api/matches/:id/commentary` *(Supporting)*
+Reconnect recovery endpoint returning persisted commentary ordered by `seq ASC`.
+- **Query Params:** `since` (default `0`), `limit` (`1..100`, default `50`).
+- **200 OK:**
+  ```json
+  {
+    "matchId": "demo",
+    "commentary": [
+      {
+        "seq": 1,
+        "cycleNumber": 1,
+        "commentary": "Crisp four runs off Lachlan Price. Score is 4/0.",
+        "source": "AI",
+        "status": "GENERATED",
+        "updatedAt": "2026-12-25T11:20:10.000Z"
+      }
+    ]
+  }
+  ```
+  `source` is `"AI"` or `"TEMPLATE"`; `status` is `"PENDING"`, `"GENERATED"`, `"FALLBACK"`, or `"FAILED"`. Deterministic `TEMPLATE` fallback is **not** LLM-generated.
+
+### `POST /api/matches/:id/ask` *(Bearer `FAN` / `ADMIN`)*
+Grounded Q&A against authoritative PostgreSQL match statistics (`3` req / `60s` / `userId`).
+- **Request:** `{ "question": "What is the current run rate?" }` (trimmed, `1..500` chars).
+- **200 OK:**
+  ```json
+  {
+    "answer": "Australia is currently 34 for 0 after 3.3 overs in the second innings.",
     "matchId": "demo",
     "cycleNumber": 7,
     "asOfSeq": 1612,
@@ -241,13 +299,116 @@ Grounded Q&A over authoritative PostgreSQL match statistics with optional Gemini
     "supported": true
   }
   ```
-- Errors: `400` invalid DTO, `401` guest, `404` unknown match, `429` rate limit exceeded (includes `Retry-After`).
-- Unsupported questions (stadium attendance, weather, umpires, toss, injuries, real-world players) and prompt-injection attempts return HTTP `200` with `supported: false` and `source: "DATABASE"` without consuming Gemini quota.
-- If Gemini is unavailable, over quota, times out, or fails strict numeric grounding validation, the endpoint falls back cleanly to a verified deterministic `DATABASE` answer.
-- Responses are cached in a bounded in-memory snapshot cache (max 200 entries) keyed by `(matchId, cycleNumber, asOfSeq, normalizedQuestion)`.
+  - `answer` *(top-level string, mandatory contract)* — grounded plain-text answer.
+  - `source` — `"AI"` when generated and validated via Gemini, `"DATABASE"` on deterministic fallback or unsupported/injection refusal.
+  - `supported` — `false` (HTTP `200`, zero Gemini quota consumed) for unsupported facts (weather, stadium attendance, toss, injuries, real-world players) or prompt-injection attempts.
+- **Errors:** `400` invalid DTO, `401` guest, `404` unknown match, `429` rate limit (`Retry-After`).
 
 ---
 
-## Planned Endpoints / Features (Not Implemented Yet)
-- Full frontend match centre UI (Phase P8).
-- Optional AI innings summaries (stretch feature after mandatory deployment).
+## WebSocket API Reference
+
+**Endpoint:** `/ws?matchId=<id>&since=<seq>` (native RFC 6455, no Socket.IO, no `/api` prefix).
+
+- `matchId` *(required)* — duplicate or invalid format returns HTTP `400`; unknown match returns HTTP `404`.
+- `since` *(optional, default `0`)* — non-negative safe integer. Negative, decimal, malformed, duplicate, or future (`since > latestSeq`) values return HTTP `400`.
+- Browser `Origin` header must match `CORS_ORIGINS` (`403` otherwise). Native non-browser clients without `Origin` are permitted.
+- Invalid paths (e.g., `/api/ws`, `/ws/`) return HTTP `404`.
+- Client-to-server messages are disallowed (closed with `1008`).
+- Heartbeat pings run every `WS_HEARTBEAT_INTERVAL_MS` (`30000ms`). Slow consumers exceeding `WS_MAX_BUFFERED_BYTES` (`1 MiB`) close with `1013`.
+
+### Event Schemas
+
+1. **`ball`** *(advances delivery replay cursor `seq`)*
+   ```json
+   {
+     "type": "ball",
+     "id": "<uuid>",
+     "matchId": "demo",
+     "cycleNumber": 1,
+     "inningsNumber": 1,
+     "seq": 25,
+     "overNumber": 3,
+     "deliveryInOver": 6,
+     "overs": "4.0",
+     "batterId": "<uuid>",
+     "batterName": "Aarav Sharma",
+     "bowlerId": "<uuid>",
+     "bowlerName": "Lachlan Price",
+     "outcome": "FOUR",
+     "batterRuns": 4,
+     "extraRuns": 0,
+     "totalRuns": 4,
+     "isLegal": true,
+     "isWicket": false,
+     "scoreAfter": 40,
+     "wicketsAfter": 1,
+     "legalBallsAfter": 24,
+     "commentary": "Aarav Sharma scores four runs off Lachlan Price. Score moves to 40/1.",
+     "commentarySource": "TEMPLATE",
+     "commentaryStatus": "PENDING",
+     "commentaryModel": null,
+     "commentaryUpdatedAt": "2026-12-25T10:00:00.000Z",
+     "createdAt": "2026-12-25T10:00:00.000Z"
+   }
+   ```
+
+2. **`prediction_window`** *(non-ball; recover via `GET /predictions/window`)*
+   ```json
+   { "type": "prediction_window", "matchId": "demo", "cycleNumber": 1, "innings": 1, "over": 4, "isOpen": true }
+   ```
+
+3. **`leaderboard`** *(non-ball; recover via `GET /leaderboard`)*
+   ```json
+   { "type": "leaderboard", "matchId": "demo", "cycleNumber": 1, "leaderboard": [ ... ] }
+   ```
+
+4. **`chat`** *(non-ball; recover via `GET /chat`)*
+   ```json
+   { "type": "chat", "matchId": "demo", "message": { "id": "<uuid>", "matchId": "demo", "cycleNumber": 1, "user": { "id": "<uuid>", "name": "Cricket Fan" }, "text": "What a six!", "createdAt": "..." } }
+   ```
+
+5. **`commentary`** *(non-ball; recover via `GET /commentary`)*
+   ```json
+   { "type": "commentary", "matchId": "demo", "cycleNumber": 1, "seq": 25, "commentary": "Crisp four runs off Lachlan Price. Score is 40/1.", "source": "AI", "updatedAt": "2026-12-25T10:00:12.000Z" }
+   ```
+
+Only `ball` events advance a client's `since` cursor.
+
+---
+
+## Example Integration (JavaScript)
+
+```js
+const API = 'http://localhost:3000/api';
+const WS_BASE = 'ws://localhost:3000/ws';
+
+// 1. Login and use Bearer token
+const { token } = await fetch(`${API}/auth/login`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ email: 'fan@example.com', password: 'StrongPassword123!' }),
+}).then((r) => r.json());
+
+const answer = await fetch(`${API}/matches/demo/ask`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+  body: JSON.stringify({ question: 'What is the current score?' }),
+}).then((r) => r.json());
+console.log(answer.answer);
+
+// 2. Connect native WebSocket and recover missed deliveries on reconnect
+let lastSeq = 0;
+function connect() {
+  const ws = new WebSocket(`${WS_BASE}?matchId=demo&since=${lastSeq}`);
+  ws.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    if (data.type === 'ball' && data.seq > lastSeq) {
+      lastSeq = data.seq;
+      console.log(`Seq #${data.seq}: ${data.scoreAfter}/${data.wicketsAfter} (${data.overs})`);
+    }
+  };
+  ws.onclose = () => setTimeout(connect, 1000);
+}
+connect();
+```
