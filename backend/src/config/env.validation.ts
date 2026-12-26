@@ -335,6 +335,57 @@ export class EnvironmentVariables {
   @Min(500)
   @Max(60000)
   AI_COMMENTARY_POLL_INTERVAL_MS: number = 5000;
+
+  // Phase P12.5.3: Database Pool & Lightweight Performance Diagnostics
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 15 : Number(value),
+  )
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  DB_POOL_MAX: number = 15;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 8000 : Number(value),
+  )
+  @IsInt()
+  @Min(1000)
+  @Max(30000)
+  DB_CONNECTION_TIMEOUT_MS: number = 8000;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 30000 : Number(value),
+  )
+  @IsInt()
+  @Min(1000)
+  @Max(300000)
+  DB_IDLE_TIMEOUT_MS: number = 30000;
+
+  @Transform(({ value }: { value: unknown }) => {
+    if (value === undefined || value === '') return undefined;
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'string') return value.toLowerCase() === 'true' || value === '1';
+    return false;
+  })
+  @IsOptional()
+  @IsBoolean()
+  PERF_LOG_ENABLED?: boolean;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 250 : Number(value),
+  )
+  @IsInt()
+  @Min(10)
+  @Max(60000)
+  PERF_SLOW_THRESHOLD_MS: number = 250;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 25 : Number(value),
+  )
+  @IsInt()
+  @Min(1)
+  @Max(10000)
+  PERF_SAMPLE_EVERY: number = 25;
 }
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {
@@ -352,6 +403,7 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
     'GEMINI_API_KEY',
     'GEMINI_MODEL',
     'AI_COMMENTARY_ENABLED',
+    'PERF_LOG_ENABLED',
   ]) {
     if (normalizedConfig[key] === '') {
       delete normalizedConfig[key];

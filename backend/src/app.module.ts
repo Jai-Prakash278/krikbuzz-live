@@ -5,6 +5,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AllExceptionsFilter } from './common/filters/http-exception.filter';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
+import { TelemetryModule } from './common/telemetry/telemetry.module';
 import aiConfig from './config/ai.config';
 import appConfig, { AppConfig } from './config/app.config';
 import authConfig from './config/auth.config';
@@ -60,11 +61,16 @@ import { UsersModule } from './modules/users/users.module';
           // Disable raw SQL parameter logging so password hashes never appear in logs
           logging: false,
           extra: {
-            connectionTimeoutMillis: 5000,
+            max: db.poolMax,
+            connectionTimeoutMillis: db.connectionTimeoutMs,
+            idleTimeoutMillis: db.idleTimeoutMs,
+            keepAlive: true,
+            keepAliveInitialDelayMillis: 10000,
           },
         };
       },
     }),
+    TelemetryModule,
     HealthModule,
     UsersModule,
     AuthModule,

@@ -1,5 +1,6 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
+import { PerfDiagnosticsService } from '../../common/telemetry/perf-diagnostics.service';
 import { BallDto, SimulateDeliveryResponseDto } from '../matches/dto/ball-response.dto';
 import { MatchSummaryDto } from '../matches/dto/match-response.dto';
 import {
@@ -30,6 +31,7 @@ import { RealtimeGatewayService } from '../realtime/services/realtime-gateway.se
 import { applyDelivery, determineMatchResult } from './engine/cricket-engine';
 import { BALLS_PER_OVER, EngineInningsState } from './engine/cricket.types';
 import { DeliveryOutcomeGenerator } from './engine/delivery-outcome.generator';
+import { MatchMetadataCacheService } from './match-metadata-cache.service';
 
 export interface ProcessDeliveryOptions {
   outcomeOverride?: DeliveryOutcome;
@@ -59,6 +61,8 @@ export class DeliveryProcessorService {
     private readonly predictionSettlement: PredictionSettlementService,
     private readonly leaderboardService: LeaderboardService,
     private readonly realtimeGateway: RealtimeGatewayService,
+    @Optional() private readonly metadataCache?: MatchMetadataCacheService,
+    @Optional() private readonly perfDiagnostics?: PerfDiagnosticsService,
   ) {
     this.outcomeGenerator = new DeliveryOutcomeGenerator();
   }
@@ -78,36 +82,71 @@ export class DeliveryProcessorService {
     matchId: string,
     options: ProcessDeliveryOptions = {},
   ): Promise<SimulateDeliveryResponseDto> {
+    const now = () => (this.perfDiagnostics ? this.perfDiagnostics.now() : Date.now());
+    const tickStart = now();
+    let lockMs = 0;
+    let ballInsertMs = 0;
+    let settlementMs = 0;
+    let cacheHit = false;
+    let dbQueryCount = 0;
+
+    const txStart = now();
     const committed = await this.dataSource.transaction(async (manager) => {
       // 1. Lock the match row first (shared lock ordering with PredictionsService)
+      const lockStart = now();
       const lockedMatch = await manager
         .getRepository(Match)
         .createQueryBuilder('match')
         .setLock('pessimistic_write')
         .where('match.id = :matchId', { matchId })
         .getOne();
+      lockMs = now() - lockStart;
+      dbQueryCount += 1;
 
       if (!lockedMatch) {
         throw new NotFoundException(`Match '${matchId}' not found`);
       }
 
-      const [teamA, teamB] = await Promise.all([
-        manager.getRepository(Team).findOneByOrFail({ id: lockedMatch.teamAId }),
-        manager.getRepository(Team).findOneByOrFail({ id: lockedMatch.teamBId }),
-      ]);
-      lockedMatch.teamA = teamA;
-      lockedMatch.teamB = teamB;
+      let teamA: Team;
+      let teamB: Team;
+      let squadA: Player[];
+      let squadB: Player[];
+      let playerById: ReadonlyMap<string, Player>;
 
-      const [squadA, squadB] = await Promise.all([
-        manager.getRepository(Player).find({
+      if (this.metadataCache) {
+        const meta = await this.metadataCache.getOrLoad(
+          manager,
+          lockedMatch.id,
+          lockedMatch.teamAId,
+          lockedMatch.teamBId,
+        );
+        teamA = meta.metadata.teamA;
+        teamB = meta.metadata.teamB;
+        squadA = meta.metadata.squadA;
+        squadB = meta.metadata.squadB;
+        playerById = meta.metadata.playerById;
+        cacheHit = meta.cacheHit;
+        dbQueryCount += meta.dbQueriesExecuted;
+      } else {
+        teamA = await manager.getRepository(Team).findOneByOrFail({ id: lockedMatch.teamAId });
+        teamB = await manager.getRepository(Team).findOneByOrFail({ id: lockedMatch.teamBId });
+        squadA = await manager.getRepository(Player).find({
           where: { teamId: teamA.id },
           order: { battingOrder: 'ASC' },
-        }),
-        manager.getRepository(Player).find({
+        });
+        squadB = await manager.getRepository(Player).find({
           where: { teamId: teamB.id },
           order: { battingOrder: 'ASC' },
-        }),
-      ]);
+        });
+        const map = new Map<string, Player>();
+        for (const p of [...squadA, ...squadB]) {
+          map.set(p.id, p);
+        }
+        playerById = map;
+        dbQueryCount += 4;
+      }
+      lockedMatch.teamA = teamA;
+      lockedMatch.teamB = teamB;
 
       const previousWindowCycle = Number(lockedMatch.currentCycle);
       const previousMatchStatus = lockedMatch.status;
@@ -116,6 +155,7 @@ export class DeliveryProcessorService {
       // 2. If previous cycle completed, immediately roll over to a new cycle (preserving global lastSeq!)
       if (lockedMatch.status === MatchStatus.COMPLETED) {
         await this.startNextMatchCycle(manager, lockedMatch, teamA, teamB, squadA, squadB);
+        dbQueryCount += 2;
         cycleStarted = true;
       }
 
@@ -126,6 +166,7 @@ export class DeliveryProcessorService {
         cycleNumber: lockedMatch.currentCycle,
         inningsNumber: lockedMatch.currentInningsNumber,
       });
+      dbQueryCount += 1;
 
       if (currentInnings.status === InningsStatus.COMPLETED) {
         throw new Error(
@@ -138,25 +179,31 @@ export class DeliveryProcessorService {
       const bowlingSquad = isFirstInnings ? squadB : squadA;
       const maxLegalBalls = lockedMatch.maxOvers * BALLS_PER_OVER;
 
-      // 4. Fetch current over delivery count and bowler legal-ball counts for this innings
+      // 4. Fetch current over delivery count and bowler legal-ball counts using existing composite indexes
+      // (UQ_innings_match_cycle_number guarantees 1:1 equivalence with innings_id)
       const currentOverNumber = Math.floor(Number(currentInnings.legalBalls) / BALLS_PER_OVER);
-      const [deliveriesInCurrentOver, bowlerStatsRows] = await Promise.all([
-        manager.getRepository(Ball).count({
-          where: {
-            inningsId: currentInnings.id,
-            overNumber: currentOverNumber,
-          },
-        }),
-        manager
-          .getRepository(Ball)
-          .createQueryBuilder('ball')
-          .select('ball.bowler_id', 'bowlerId')
-          .addSelect('COUNT(*)::int', 'legalBalls')
-          .where('ball.innings_id = :inningsId', { inningsId: currentInnings.id })
-          .andWhere('ball.is_legal = true')
-          .groupBy('ball.bowler_id')
-          .getRawMany<{ bowlerId: string; legalBalls: string | number }>(),
-      ]);
+      const deliveriesInCurrentOver = await manager.getRepository(Ball).count({
+        where: {
+          matchId: lockedMatch.id,
+          cycleNumber: lockedMatch.currentCycle,
+          inningsNumber: lockedMatch.currentInningsNumber,
+          overNumber: currentOverNumber,
+        },
+      });
+      const bowlerStatsRows = await manager
+        .getRepository(Ball)
+        .createQueryBuilder('ball')
+        .select('ball.bowler_id', 'bowlerId')
+        .addSelect('COUNT(*)::int', 'legalBalls')
+        .where('ball.match_id = :matchId', { matchId: lockedMatch.id })
+        .andWhere('ball.cycle_number = :cycleNumber', { cycleNumber: lockedMatch.currentCycle })
+        .andWhere('ball.innings_number = :inningsNumber', {
+          inningsNumber: lockedMatch.currentInningsNumber,
+        })
+        .andWhere('ball.is_legal = true')
+        .groupBy('ball.bowler_id')
+        .getRawMany<{ bowlerId: string; legalBalls: string | number }>();
+      dbQueryCount += 2;
 
       const windowBefore: PredictionWindowCalculation =
         cycleStarted || previousMatchStatus === MatchStatus.COMPLETED
@@ -211,11 +258,7 @@ export class DeliveryProcessorService {
       // 6. Allocate strictly increasing sequence number from locked match row
       const nextSeq = Number(lockedMatch.lastSeq) + 1;
 
-      // Attach player names before generating deterministic commentary & DTO
-      const playerById = new Map<string, Player>();
-      for (const p of [...squadA, ...squadB]) {
-        playerById.set(p.id, p);
-      }
+      // Reuse pre-indexed player map from immutable metadata cache
       const batter = playerById.get(result.ball.batterId);
       const bowler = playerById.get(result.ball.bowlerId);
       const commentaryNow = new Date();
@@ -258,7 +301,10 @@ export class DeliveryProcessorService {
         commentaryUpdatedAt: commentaryNow,
         commentaryAttempts: 0,
       });
+      const ballInsertStart = now();
       const savedBall = await ballRepo.save(ballEntity);
+      ballInsertMs = now() - ballInsertStart;
+      dbQueryCount += 1;
 
       savedBall.batter = batter!;
       savedBall.bowler = bowler!;
@@ -280,29 +326,36 @@ export class DeliveryProcessorService {
         currentInnings.completedAt = new Date();
       }
       await inningsRepo.save(currentInnings);
+      dbQueryCount += 1;
 
       // 8. Transactional prediction settlement & incomplete-over cancellation
       // Must settle a completed over BEFORE cancelling remaining pending predictions.
       let settledCount = 0;
       const settledCycleNumber = Number(lockedMatch.currentCycle);
 
-      if (result.overCompleted) {
-        const settlement = await this.predictionSettlement.settleCompletedOver(manager, {
-          matchId: lockedMatch.id,
-          cycleNumber: settledCycleNumber,
-          inningsNumber: Number(currentInnings.inningsNumber),
-          overNumber: result.ball.overNumber,
-        });
-        settledCount = settlement.settledCount;
-      }
+      if (result.overCompleted || result.inningsCompleted) {
+        const settleStart = now();
+        if (result.overCompleted) {
+          const settlement = await this.predictionSettlement.settleCompletedOver(manager, {
+            matchId: lockedMatch.id,
+            cycleNumber: settledCycleNumber,
+            inningsNumber: Number(currentInnings.inningsNumber),
+            overNumber: result.ball.overNumber,
+          });
+          settledCount = settlement.settledCount;
+          dbQueryCount += 4;
+        }
 
-      if (result.inningsCompleted) {
-        await this.predictionSettlement.cancelPendingForCompletedInnings(
-          manager,
-          lockedMatch.id,
-          settledCycleNumber,
-          Number(currentInnings.inningsNumber),
-        );
+        if (result.inningsCompleted) {
+          await this.predictionSettlement.cancelPendingForCompletedInnings(
+            manager,
+            lockedMatch.id,
+            settledCycleNumber,
+            Number(currentInnings.inningsNumber),
+          );
+          dbQueryCount += 1;
+        }
+        settlementMs = now() - settleStart;
       }
 
       // 9. Handle innings / match completion transitions
@@ -322,6 +375,7 @@ export class DeliveryProcessorService {
             squadA,
             currentInnings.totalRuns + 1,
           );
+          dbQueryCount += 1;
           lockedMatch.currentInningsNumber = 2;
           summaryInnings = secondInnings;
         } else {
@@ -330,6 +384,7 @@ export class DeliveryProcessorService {
             cycleNumber: lockedMatch.currentCycle,
             inningsNumber: 1,
           });
+          dbQueryCount += 1;
           const matchResult = determineMatchResult(
             teamA,
             teamB,
@@ -346,6 +401,7 @@ export class DeliveryProcessorService {
 
       lockedMatch.lastSeq = nextSeq;
       await manager.getRepository(Match).save(lockedMatch);
+      dbQueryCount += 1;
 
       // Compute prediction window after this delivery commits
       const deliveriesInSummaryOver =
@@ -398,8 +454,29 @@ export class DeliveryProcessorService {
       } satisfies CommittedDeliveryInternalResult;
     });
 
+    const commitDoneAt = now();
+    const txMs = commitDoneAt - txStart;
+
     // 10. Publish committed ball strictly AFTER commit (never blocked by leaderboard SQL)
     this.ballEventBus.publish(committed.event);
+    const commitToBroadcastMs = now() - commitDoneAt;
+
+    this.perfDiagnostics?.recordDelivery({
+      matchId: committed.ball.matchId,
+      cycleNumber: committed.ball.cycleNumber,
+      inningsNumber: committed.ball.inningsNumber,
+      seq: committed.ball.seq,
+      tickMs: now() - tickStart,
+      lockMs,
+      txMs,
+      ballInsertMs,
+      settlementMs,
+      commitToBroadcastMs,
+      cacheHit,
+      dbQueryCount,
+      overCompleted: committed.event.overCompleted,
+      inningsCompleted: committed.event.inningsCompleted,
+    });
 
     // 11. Emit lightweight prediction-window event when eligibility changed
     if (committed.windowChanged) {

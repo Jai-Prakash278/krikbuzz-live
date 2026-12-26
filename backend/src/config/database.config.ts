@@ -3,6 +3,9 @@ import { registerAs } from '@nestjs/config';
 export interface DatabaseConfig {
   url: string;
   ssl: boolean;
+  poolMax: number;
+  connectionTimeoutMs: number;
+  idleTimeoutMs: number;
 }
 
 export function resolveDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
@@ -32,5 +35,11 @@ export function resolveDatabaseSsl(
 export default registerAs('database', (): DatabaseConfig => {
   const url = resolveDatabaseUrl();
   const ssl = resolveDatabaseSsl(url);
-  return { url, ssl };
+  return {
+    url,
+    ssl,
+    poolMax: Number(process.env.DB_POOL_MAX ?? 15),
+    connectionTimeoutMs: Number(process.env.DB_CONNECTION_TIMEOUT_MS ?? 8000),
+    idleTimeoutMs: Number(process.env.DB_IDLE_TIMEOUT_MS ?? 30000),
+  };
 });

@@ -6,10 +6,12 @@ import {
   Injectable,
   Logger,
   OnApplicationBootstrap,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { HttpAdapterHost } from '@nestjs/core';
 import { WebSocket, WebSocketServer } from 'ws';
+import { PerfDiagnosticsService } from '../../../common/telemetry/perf-diagnostics.service';
 import { AppConfig } from '../../../config/app.config';
 import { RealtimeConfig } from '../../../config/realtime.config';
 import { BallCommittedEvent } from '../../matches/events/ball-committed.event';
@@ -49,6 +51,7 @@ export class RealtimeGatewayService
     private readonly matchesService: MatchesService,
     private readonly ballEventBus: BallEventBusService,
     private readonly registry: RealtimeConnectionRegistry,
+    @Optional() private readonly perfDiagnostics?: PerfDiagnosticsService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -151,6 +154,8 @@ export class RealtimeGatewayService
       return;
     }
 
+    const now = () => (this.perfDiagnostics ? this.perfDiagnostics.now() : Date.now());
+    const validateStart = now();
     const appCfg = this.configService.getOrThrow<AppConfig>('app');
     const realtimeCfg = this.configService.getOrThrow<RealtimeConfig>('realtime');
 
@@ -159,30 +164,75 @@ export class RealtimeGatewayService
       req.headers.origin,
       appCfg.corsOrigins,
     );
+    const upgradeValidateMs = now() - validateStart;
     if (!validation.ok) {
       this.rejectUpgrade(socket, validation.statusCode, validation.message);
       return;
     }
 
     if (this.registry.getTotalConnections() >= realtimeCfg.maxConnections) {
+      this.perfDiagnostics?.recordWsUpgrade({
+        matchId: validation.matchId,
+        statusCode: 503,
+        upgradeValidateMs,
+        dbCheckMs: 0,
+      });
       this.rejectUpgrade(socket, 503, 'WebSocket connection limit reached');
       return;
     }
 
+    const dbCheckStart = now();
     let currentLastSeq: number | null;
     try {
       currentLastSeq = await this.matchesService.getMatchLastSeq(validation.matchId);
-    } catch {
+    } catch (error: unknown) {
+      const dbCheckMs = now() - dbCheckStart;
+      const errName = error instanceof Error ? error.name : 'UnknownError';
+      const rawCode =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? (error as { code?: unknown }).code
+          : undefined;
+      const errCode =
+        typeof rawCode === 'string' || typeof rawCode === 'number'
+          ? String(rawCode)
+          : '';
+      this.logger.warn(
+        `WebSocket upgrade DB validation failed (match=${validation.matchId}, errName=${errName}${errCode ? `, errCode=${errCode}` : ''})`,
+      );
+      this.perfDiagnostics?.recordWsUpgrade({
+        matchId: validation.matchId,
+        statusCode: 500,
+        upgradeValidateMs,
+        dbCheckMs,
+      });
       this.rejectUpgrade(socket, 500, 'Unable to validate match state');
+      return;
+    }
+    const dbCheckMs = now() - dbCheckStart;
+
+    // Client may have aborted or server may have started shutting down during DB lookup
+    if (socket.destroyed || this.isShuttingDown || !this.wss) {
       return;
     }
 
     if (currentLastSeq === null) {
+      this.perfDiagnostics?.recordWsUpgrade({
+        matchId: validation.matchId,
+        statusCode: 404,
+        upgradeValidateMs,
+        dbCheckMs,
+      });
       this.rejectUpgrade(socket, 404, 'Match not found');
       return;
     }
 
     if (validation.since > currentLastSeq) {
+      this.perfDiagnostics?.recordWsUpgrade({
+        matchId: validation.matchId,
+        statusCode: 400,
+        upgradeValidateMs,
+        dbCheckMs,
+      });
       this.rejectUpgrade(
         socket,
         400,
@@ -191,12 +241,32 @@ export class RealtimeGatewayService
       return;
     }
 
+    // Re-check connection cap after async DB check to avoid overshooting during bursts
+    if (this.registry.getTotalConnections() >= realtimeCfg.maxConnections) {
+      this.perfDiagnostics?.recordWsUpgrade({
+        matchId: validation.matchId,
+        statusCode: 503,
+        upgradeValidateMs,
+        dbCheckMs,
+      });
+      this.rejectUpgrade(socket, 503, 'WebSocket connection limit reached');
+      return;
+    }
+
     this.wss.handleUpgrade(req, socket, head, (ws) => {
-      this.onConnection(ws, validation.matchId, validation.since);
+      this.onConnection(ws, validation.matchId, validation.since, {
+        upgradeValidateMs,
+        dbCheckMs,
+      });
     });
   }
 
-  private onConnection(ws: WebSocket, matchId: string, since: number): void {
+  private onConnection(
+    ws: WebSocket,
+    matchId: string,
+    since: number,
+    upgradeTiming?: { upgradeValidateMs: number; dbCheckMs: number },
+  ): void {
     // Step 1: Register in REPLAYING state BEFORE capturing replay high-water mark
     // so live committed events arriving during replay are buffered (never missed).
     const entry = this.registry.register(matchId, ws, since);
@@ -219,18 +289,25 @@ export class RealtimeGatewayService
       this.registry.unregister(entry);
     });
 
-    void this.runReplayToLiveHandoff(entry, since);
+    void this.runReplayToLiveHandoff(entry, since, upgradeTiming);
   }
 
   private async runReplayToLiveHandoff(
     entry: ConnectionEntry,
     since: number,
+    upgradeTiming?: { upgradeValidateMs: number; dbCheckMs: number },
   ): Promise<void> {
     const realtimeCfg = this.configService.getOrThrow<RealtimeConfig>('realtime');
+    const now = () => (this.perfDiagnostics ? this.perfDiagnostics.now() : Date.now());
+    const handoffStart = now();
+    let replayQueryMs = 0;
+    let replayedCount = 0;
 
     try {
       // Step 2: Capture authoritative high-water mark H from PostgreSQL
+      const hwStart = now();
       const highWaterSeq = await this.matchesService.getMatchLastSeq(entry.matchId);
+      replayQueryMs += now() - hwStart;
       if (entry.closed) {
         return;
       }
@@ -248,12 +325,14 @@ export class RealtimeGatewayService
       // Step 3: Stream persisted deliveries (since, H] in bounded batches, ascending order
       let cursor = since;
       while (cursor < highWaterSeq && !entry.closed) {
+        const batchStart = now();
         const batch = await this.matchesService.getBallsInRange(
           entry.matchId,
           cursor,
           highWaterSeq,
           realtimeCfg.replayBatchSize,
         );
+        replayQueryMs += now() - batchStart;
         if (entry.closed) {
           return;
         }
@@ -270,6 +349,7 @@ export class RealtimeGatewayService
             return;
           }
           cursor = event.seq;
+          replayedCount += 1;
         }
       }
 
@@ -304,11 +384,23 @@ export class RealtimeGatewayService
         if (!this.sendBallToEntry(entry, nextEvent, realtimeCfg.maxBufferedBytes)) {
           return;
         }
+        replayedCount += 1;
       }
 
       // Step 5: Atomically transition to LIVE once replay & drain are empty
       if (!entry.closed) {
         entry.state = 'LIVE';
+        if (upgradeTiming) {
+          this.perfDiagnostics?.recordWsUpgrade({
+            matchId: entry.matchId,
+            statusCode: 101,
+            upgradeValidateMs: upgradeTiming.upgradeValidateMs,
+            dbCheckMs: upgradeTiming.dbCheckMs,
+            replayQueryMs,
+            handoffMs: now() - handoffStart,
+            replayedCount,
+          });
+        }
       }
     } catch (error: unknown) {
       this.logger.warn(
@@ -356,10 +448,16 @@ export class RealtimeGatewayService
       return;
     }
 
+    const now = () => (this.perfDiagnostics ? this.perfDiagnostics.now() : Date.now());
+    const serializeStart = now();
     const ballEvent = serializeBallEvent(committed.ball);
     // Serialize once per committed delivery and reuse for all LIVE subscribers
     const serialized = JSON.stringify(ballEvent);
+    const serializeMs = now() - serializeStart;
     const realtimeCfg = this.configService.getOrThrow<RealtimeConfig>('realtime');
+
+    const broadcastStart = now();
+    let recipients = 0;
 
     for (const entry of Array.from(room)) {
       if (entry.closed) {
@@ -387,8 +485,18 @@ export class RealtimeGatewayService
       const sent = this.safeSendSerialized(entry, serialized, realtimeCfg.maxBufferedBytes);
       if (sent) {
         entry.lastSentSeq = ballEvent.seq;
+        recipients += 1;
       }
     }
+
+    const broadcastLoopMs = now() - broadcastStart;
+    this.perfDiagnostics?.recordWsBroadcast({
+      matchId: committed.matchId,
+      seq: ballEvent.seq,
+      recipients,
+      serializeMs,
+      broadcastLoopMs,
+    });
   }
 
   private sendBallToEntry(
