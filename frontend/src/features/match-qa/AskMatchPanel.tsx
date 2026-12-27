@@ -1,7 +1,8 @@
 import { Alert, Button } from 'antd';
-import { Database, Send, Sparkles } from 'lucide-react';
+import { Send, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ContentSourceBadge } from '../../components/common/ContentSourceBadge';
 import { useAuth } from '../../contexts/AuthContext';
 import { normalizeApiError } from '../../lib/apiError';
 import { askMatch } from '../../services/qaService';
@@ -193,20 +194,7 @@ export function AskMatchPanel({ matchId, isOffline = false }: AskMatchPanelProps
                     </p>
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
                       <div className="flex items-center gap-1.5">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-bold uppercase tracking-wider ${
-                            isAi
-                              ? 'bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40'
-                              : 'bg-slate-700/80 text-slate-300 ring-1 ring-slate-600'
-                          }`}
-                        >
-                          {isAi ? (
-                            <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
-                          ) : (
-                            <Database className="h-2.5 w-2.5" aria-hidden="true" />
-                          )}
-                          {isAi ? 'AI Grounded' : 'Database'}
-                        </span>
+                        <ContentSourceBadge kind={isAi ? 'AI_GROUNDED' : 'DATA_ANSWER'} />
                         {!item.response.supported ? (
                           <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-200">
                             Not tracked

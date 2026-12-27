@@ -63,6 +63,10 @@ export class RealtimeConnectionRegistry {
     return this.roomsByMatchId.get(matchId);
   }
 
+  getRoomConnectionCount(matchId: string): number {
+    return this.roomsByMatchId.get(matchId)?.size ?? 0;
+  }
+
   getAllConnections(): IterableIterator<ConnectionEntry> {
     return this.connectionsById.values();
   }

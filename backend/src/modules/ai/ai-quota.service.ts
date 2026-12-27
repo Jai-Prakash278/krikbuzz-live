@@ -3,7 +3,12 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { AiConfig } from '../../config/ai.config';
 
-export type AiPurpose = 'CHAT_MODERATION' | 'BALL_COMMENTARY' | 'MATCH_QA';
+export type AiPurpose =
+  | 'CHAT_MODERATION'
+  | 'BALL_COMMENTARY'
+  | 'MATCH_QA'
+  | 'INNINGS_SUMMARY'
+  | 'PLAYER_ANALYSIS';
 
 export interface QuotaReservation {
   allowed: boolean;
@@ -48,6 +53,8 @@ export class AiQuotaService {
     dailyCommentaryBudget: number;
     dailyChatModerationBudget: number;
     dailyMatchQaBudget: number;
+    dailyInningsSummaryBudget: number;
+    dailyPlayerAnalysisBudget: number;
     dailyRetryReserve: number;
     quotaCooldownMs: number;
   } {
@@ -58,6 +65,8 @@ export class AiQuotaService {
       dailyCommentaryBudget: cfg.dailyCommentaryBudget,
       dailyChatModerationBudget: cfg.dailyChatModerationBudget,
       dailyMatchQaBudget: cfg.dailyMatchQaBudget,
+      dailyInningsSummaryBudget: cfg.dailyInningsSummaryBudget,
+      dailyPlayerAnalysisBudget: cfg.dailyPlayerAnalysisBudget,
       dailyRetryReserve: cfg.dailyRetryReserve,
       quotaCooldownMs: cfg.quotaCooldownMs,
     };
@@ -91,10 +100,13 @@ export class AiQuotaService {
       this.minuteTimestamps.shift();
     }
 
-    const effectiveMinuteLimit =
-      purpose === 'BALL_COMMENTARY'
-        ? Math.max(1, budgets.minuteTotalBudget - INTERACTIVE_MINUTE_RESERVE)
-        : budgets.minuteTotalBudget;
+    const isBackgroundPurpose =
+      purpose === 'BALL_COMMENTARY' ||
+      purpose === 'INNINGS_SUMMARY' ||
+      purpose === 'PLAYER_ANALYSIS';
+    const effectiveMinuteLimit = isBackgroundPurpose
+      ? Math.max(1, budgets.minuteTotalBudget - INTERACTIVE_MINUTE_RESERVE)
+      : budgets.minuteTotalBudget;
 
     if (this.minuteTimestamps.length >= effectiveMinuteLimit) {
       return { allowed: false, reason: 'MINUTE_LIMIT' };
@@ -188,6 +200,10 @@ export class AiQuotaService {
         return budgets.dailyChatModerationBudget;
       case 'MATCH_QA':
         return budgets.dailyMatchQaBudget;
+      case 'INNINGS_SUMMARY':
+        return budgets.dailyInningsSummaryBudget;
+      case 'PLAYER_ANALYSIS':
+        return budgets.dailyPlayerAnalysisBudget;
       case 'RETRY_RESERVE':
         return budgets.dailyRetryReserve;
       default:

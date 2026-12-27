@@ -11,9 +11,11 @@ import {
   type ChatWsEvent,
   type CommentaryWsEvent,
   type ConnectionStatus,
+  type InningsSummaryWsEvent,
   isBallWsEvent,
   isChatWsEvent,
   isCommentaryWsEvent,
+  isInningsSummaryWsEvent,
   isLeaderboardWsEvent,
   isPredictionWindowWsEvent,
   type LeaderboardWsEvent,
@@ -53,6 +55,7 @@ export interface UseMatchSocketOptions {
   onPredictionWindow?: (event: PredictionWindowWsEvent) => void;
   onChat?: (event: ChatWsEvent) => void;
   onCommentary?: (event: CommentaryWsEvent) => void;
+  onInningsSummary?: (event: InningsSummaryWsEvent) => void;
   /**
    * Fired after a reconnect succeeds so callers can refetch authoritative
    * non-ball REST state (summary, leaderboard, prediction window).
@@ -91,6 +94,7 @@ export function useMatchSocket({
   onPredictionWindow,
   onChat,
   onCommentary,
+  onInningsSummary,
   onReconnect,
   onSynced,
   onGap,
@@ -110,6 +114,7 @@ export function useMatchSocket({
   const onPredictionWindowRef = useRef(onPredictionWindow);
   const onChatRef = useRef(onChat);
   const onCommentaryRef = useRef(onCommentary);
+  const onInningsSummaryRef = useRef(onInningsSummary);
   const onReconnectRef = useRef(onReconnect);
   const onSyncedRef = useRef(onSynced);
   const onGapRef = useRef(onGap);
@@ -124,6 +129,7 @@ export function useMatchSocket({
   onPredictionWindowRef.current = onPredictionWindow;
   onChatRef.current = onChat;
   onCommentaryRef.current = onCommentary;
+  onInningsSummaryRef.current = onInningsSummary;
   onReconnectRef.current = onReconnect;
   onSyncedRef.current = onSynced;
   onGapRef.current = onGap;
@@ -368,6 +374,13 @@ export function useMatchSocket({
         if (isCommentaryWsEvent(parsed)) {
           if (parsed.matchId === matchId) {
             onCommentaryRef.current?.(parsed);
+          }
+          return;
+        }
+
+        if (isInningsSummaryWsEvent(parsed)) {
+          if (parsed.matchId === matchId) {
+            onInningsSummaryRef.current?.(parsed);
           }
           return;
         }

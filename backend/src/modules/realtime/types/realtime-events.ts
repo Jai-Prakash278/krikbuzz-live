@@ -46,6 +46,19 @@ export interface CommentaryWsEvent {
   updatedAt: string;
 }
 
+export interface InningsSummaryWsEvent {
+  type: 'innings_summary';
+  matchId: string;
+  cycleNumber: number;
+  inningsNumber: number;
+  asOfSeq: number;
+  status: 'PENDING' | 'PROCESSING' | 'GENERATED' | 'FALLBACK' | 'FAILED';
+  source: 'AI' | 'TEMPLATE';
+  summary: string;
+  highlights: [string, string, string];
+  updatedAt: string;
+}
+
 export interface NonBallWsEvent<TPayload = unknown> {
   type: NonBallWsEventType;
   matchId: string;
@@ -58,6 +71,7 @@ export type OutgoingNonBallWsEvent =
   | PredictionWindowWsEvent
   | ChatWsEvent
   | CommentaryWsEvent
+  | InningsSummaryWsEvent
   | NonBallWsEvent;
 
 export function serializeBallEvent(ball: BallDto): BallWsEvent {

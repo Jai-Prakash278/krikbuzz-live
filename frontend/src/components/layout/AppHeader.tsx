@@ -1,16 +1,11 @@
-import { Button, Dropdown, type MenuProps } from 'antd';
-import {
-  Activity,
-  ChevronDown,
-  LogOut,
-  Shield,
-  User as UserIcon,
-} from 'lucide-react';
+import { Dropdown, type MenuProps } from 'antd';
+import { ChevronDown, LogOut, Shield } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import type { ConnectionStatus } from '../../types/realtime';
 import { getInitials } from '../../utils/cricket';
 import { ConnectionStatusBadge } from '../common/ConnectionStatusBadge';
+import { BrandLogo } from '../common/BrandLogo';
 
 interface AppHeaderProps {
   connectionStatus?: ConnectionStatus;
@@ -28,7 +23,7 @@ export function AppHeader({
   const location = useLocation();
 
   const isMatchesActive = location.pathname === '/';
-  const isDemoActive = location.pathname === '/match/demo';
+  const isDemoActive = location.pathname.startsWith('/match/');
   const isAdminActive = location.pathname === '/admin';
 
   const accountMenuItems: MenuProps['items'] = [
@@ -74,53 +69,44 @@ export function AppHeader({
 
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--kb-border)] bg-[var(--kb-bg)]/95 backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:px-6">
-        <div className="flex min-w-0 items-center gap-3 sm:gap-5">
+      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:h-16 sm:px-6">
+        <div className="flex min-w-0 items-center gap-4 sm:gap-7">
           <Link
             to="/"
-            className="flex shrink-0 items-center gap-2 text-[var(--kb-text)] no-underline"
+            className="flex shrink-0 items-center no-underline"
             aria-label="Krikbuzz Live home"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-400 ring-1 ring-emerald-500/40">
-              <Activity className="h-4.5 w-4.5" aria-hidden="true" />
-            </span>
-            <span className="truncate text-sm font-extrabold tracking-tight sm:text-base">
-              Krikbuzz <span className="text-[var(--kb-accent)]">Live</span>
-            </span>
+            <BrandLogo variant="full" />
           </Link>
 
-          <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
+          <nav aria-label="Primary navigation" className="hidden items-center gap-5 md:flex">
             <Link
               to="/"
-              className={`rounded-lg px-3 py-1.5 text-sm font-medium no-underline transition-colors ${
+              className={`text-sm font-medium no-underline transition-colors ${
                 isMatchesActive
-                  ? 'bg-[var(--kb-elevated)] text-[var(--kb-text)]'
-                  : 'text-[var(--kb-text-muted)] hover:bg-[var(--kb-surface)] hover:text-[var(--kb-text)]'
+                  ? 'text-slate-200'
+                  : 'text-[var(--kb-text-muted)] hover:text-white'
               }`}
             >
               Matches
             </Link>
             <Link
               to="/match/demo"
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium no-underline transition-colors ${
-                isDemoActive
-                  ? 'bg-emerald-500/15 text-emerald-300'
-                  : 'text-[var(--kb-text-muted)] hover:bg-[var(--kb-surface)] hover:text-[var(--kb-text)]'
+              className={`text-sm font-semibold no-underline transition-colors ${
+                isDemoActive || isMatchesActive
+                  ? 'text-[#2fd168] hover:text-[#4be07f]'
+                  : 'text-[var(--kb-text-muted)] hover:text-[#2fd168]'
               }`}
             >
-              <span
-                className="kb-live-pulse h-1.5 w-1.5 rounded-full bg-[var(--kb-accent)]"
-                aria-hidden="true"
-              />
               Live Match
             </Link>
             {isAdmin ? (
               <Link
                 to="/admin"
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium no-underline transition-colors ${
+                className={`inline-flex items-center gap-1.5 text-sm font-medium no-underline transition-colors ${
                   isAdminActive
-                    ? 'bg-violet-500/20 text-violet-200'
-                    : 'text-[var(--kb-text-muted)] hover:bg-[var(--kb-surface)] hover:text-[var(--kb-text)]'
+                    ? 'text-violet-300'
+                    : 'text-[var(--kb-text-muted)] hover:text-violet-200'
                 }`}
               >
                 <Shield className="h-3.5 w-3.5" aria-hidden="true" />
@@ -130,7 +116,7 @@ export function AppHeader({
           </nav>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-3 sm:gap-4">
           {connectionStatus ? (
             <div className="hidden sm:block">
               <ConnectionStatusBadge
@@ -141,21 +127,6 @@ export function AppHeader({
               />
             </div>
           ) : null}
-
-          <Link
-            to="/match/demo"
-            className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 no-underline ring-1 ring-emerald-500/30 md:hidden"
-          >
-            {!connectionStatus || (connectionStatus === 'connected' && !hasGap) ? (
-              <span
-                className="kb-live-pulse h-1.5 w-1.5 rounded-full bg-emerald-400"
-                aria-hidden="true"
-              />
-            ) : null}
-            {isDemoActive && connectionStatus && (connectionStatus !== 'connected' || hasGap)
-              ? 'Match'
-              : 'Live'}
-          </Link>
 
           {isAuthenticated && user ? (
             <Dropdown menu={{ items: accountMenuItems }} trigger={['click']} placement="bottomRight">
@@ -172,16 +143,18 @@ export function AppHeader({
               </button>
             </Dropdown>
           ) : (
-            <div className="flex items-center gap-1.5">
-              <Link to={loginTarget}>
-                <Button size="small" icon={<UserIcon className="h-3.5 w-3.5" aria-hidden="true" />}>
-                  Log in
-                </Button>
+            <div className="flex items-center gap-3 sm:gap-4">
+              <Link
+                to={loginTarget}
+                className="text-sm font-semibold text-slate-200 no-underline transition-colors hover:text-white"
+              >
+                Log in
               </Link>
-              <Link to={signupTarget} className="hidden sm:inline-block">
-                <Button size="small" type="primary">
-                  Sign up
-                </Button>
+              <Link
+                to={signupTarget}
+                className="inline-flex h-9 items-center justify-center rounded-lg bg-[#2fd168] px-4 text-sm font-bold text-[#052310] no-underline transition-colors hover:bg-[#24be5b]"
+              >
+                Sign up
               </Link>
             </div>
           )}

@@ -71,7 +71,7 @@ describe('ConnectionStatusBadge and LiveScoreboard reliability UI', () => {
     );
 
     expect(screen.getByText('137/4')).toBeInTheDocument();
-    expect(screen.getByText('Match: LIVE (last known)')).toBeInTheDocument();
+    expect(screen.getByText('LIVE • Last known')).toBeInTheDocument();
     expect(screen.getByText('Offline')).toBeInTheDocument();
     expect(screen.getByText(/you appear to be offline/i)).toBeInTheDocument();
 

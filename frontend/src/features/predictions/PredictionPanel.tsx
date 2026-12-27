@@ -152,11 +152,11 @@ export function PredictionPanel({
     <section aria-label="Over predictions" className="kb-card space-y-4 p-4">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="flex items-center gap-2 text-base font-bold text-[var(--kb-text)]">
-            <Trophy className="h-4 w-4 text-amber-300" aria-hidden="true" />
+          <h2 className="flex items-center gap-2 text-base font-bold text-kb-text">
+            <Trophy className="h-4 w-4 text-kb-australia" aria-hidden="true" />
             Predict the Over
           </h2>
-          <p className="text-xs text-[var(--kb-text-muted)]">
+          <p className="text-xs text-kb-text-muted">
             Exact bucket: 10 pts • Adjacent: 3 pts • Miss: 0 pts
           </p>
         </div>

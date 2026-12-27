@@ -1,3 +1,4 @@
+import type { InningsSummarySource, InningsSummaryStatus } from './analytics';
 import type { ChatMessage } from './chat';
 import type { CommentarySource, CommentaryStatus } from './commentary';
 import type { LeaderboardEntry } from './predictions';
@@ -81,6 +82,19 @@ export interface CommentaryWsEvent {
   seq: number;
   commentary: string;
   source: CommentarySource;
+  updatedAt: string;
+}
+
+export interface InningsSummaryWsEvent {
+  type: 'innings_summary';
+  matchId: string;
+  cycleNumber: number;
+  inningsNumber: number;
+  asOfSeq: number;
+  status: InningsSummaryStatus;
+  source: InningsSummarySource;
+  summary: string;
+  highlights: [string, string, string];
   updatedAt: string;
 }
 
@@ -242,6 +256,42 @@ export function isCommentaryWsEvent(value: unknown): value is CommentaryWsEvent 
     typeof obj.commentary === 'string' &&
     obj.commentary.trim().length > 0 &&
     (obj.source === 'AI' || obj.source === 'TEMPLATE') &&
+    typeof obj.updatedAt === 'string'
+  );
+}
+
+const VALID_SUMMARY_STATUSES = new Set<string>([
+  'PENDING',
+  'PROCESSING',
+  'GENERATED',
+  'FALLBACK',
+  'FAILED',
+]);
+
+export function isInningsSummaryWsEvent(value: unknown): value is InningsSummaryWsEvent {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const obj = value as Record<string, unknown>;
+  return (
+    obj.type === 'innings_summary' &&
+    typeof obj.matchId === 'string' &&
+    obj.matchId.length > 0 &&
+    typeof obj.cycleNumber === 'number' &&
+    Number.isSafeInteger(obj.cycleNumber) &&
+    obj.cycleNumber >= 1 &&
+    (obj.inningsNumber === 1 || obj.inningsNumber === 2) &&
+    typeof obj.asOfSeq === 'number' &&
+    Number.isSafeInteger(obj.asOfSeq) &&
+    obj.asOfSeq >= 1 &&
+    typeof obj.status === 'string' &&
+    VALID_SUMMARY_STATUSES.has(obj.status) &&
+    (obj.source === 'AI' || obj.source === 'TEMPLATE') &&
+    typeof obj.summary === 'string' &&
+    obj.summary.trim().length > 0 &&
+    Array.isArray(obj.highlights) &&
+    obj.highlights.length === 3 &&
+    obj.highlights.every((h) => typeof h === 'string' && h.trim().length > 0) &&
     typeof obj.updatedAt === 'string'
   );
 }

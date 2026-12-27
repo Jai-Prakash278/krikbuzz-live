@@ -1,13 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Button, Result, Skeleton } from 'antd';
 import {
+  BarChart3,
   BookOpen,
   ClipboardList,
   MessageSquare,
   Sparkles,
   Trophy,
 } from 'lucide-react';
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ErrorState } from '../components/ErrorState';
 import { AppLayout } from '../components/layout/AppLayout';
@@ -37,8 +38,11 @@ import {
 } from '../services/predictionsService';
 import { fetchMatchCommentary } from '../services/qaService';
 import { type ChatMessage, mergeChatMessages } from '../types/chat';
+import type { InningsSummaryWsEvent } from '../types/realtime';
 
-type MatchTab = 'commentary' | 'scorecard' | 'predict' | 'chat' | 'ask';
+const AnalyticsPanel = lazy(() => import('../features/analytics/AnalyticsPanel'));
+
+type MatchTab = 'commentary' | 'scorecard' | 'predict' | 'chat' | 'ask' | 'analytics';
 
 const MOBILE_TABS: Array<{ id: MatchTab; label: string; icon: typeof BookOpen }> = [
   { id: 'commentary', label: 'Commentary', icon: BookOpen },
@@ -46,12 +50,14 @@ const MOBILE_TABS: Array<{ id: MatchTab; label: string; icon: typeof BookOpen }>
   { id: 'predict', label: 'Predict', icon: Trophy },
   { id: 'chat', label: 'Chat', icon: MessageSquare },
   { id: 'ask', label: 'Ask AI', icon: Sparkles },
+  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
 ];
 
 const DESKTOP_TABS: Array<{ id: MatchTab; label: string; icon: typeof BookOpen }> = [
   { id: 'commentary', label: 'Commentary', icon: BookOpen },
   { id: 'scorecard', label: 'Scorecard', icon: ClipboardList },
   { id: 'ask', label: 'Ask the Match', icon: Sparkles },
+  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
 ];
 
 export function MatchCentrePage() {
@@ -74,6 +80,9 @@ export function MatchCentrePage() {
   const [activeTab, setActiveTab] = useState<MatchTab>('commentary');
   const [announcement, setAnnouncement] = useState<string>('');
   const [postSyncTick, setPostSyncTick] = useState<number>(0);
+  const [analyticsReconnectTick, setAnalyticsReconnectTick] = useState<number>(0);
+  const [latestSummaryEvent, setLatestSummaryEvent] =
+    useState<InningsSummaryWsEvent | null>(null);
 
   const cycleBallsRef = useRef(state.cycleBalls);
   cycleBallsRef.current = state.cycleBalls;
@@ -262,6 +271,7 @@ export function MatchCentrePage() {
       })
       .catch(() => {});
     void queryClient.invalidateQueries({ queryKey: ['myPredictions', matchId] });
+    setAnalyticsReconnectTick((t) => t + 1);
   }, [
     matchId,
     mergeChat,
@@ -290,6 +300,7 @@ export function MatchCentrePage() {
       })
       .catch(() => {});
     void queryClient.invalidateQueries({ queryKey: ['myPredictions', matchId] });
+    setAnalyticsReconnectTick((t) => t + 1);
   }, [
     postSyncTick,
     matchId,
@@ -353,6 +364,9 @@ export function MatchCentrePage() {
     onChat: (event) => {
       mergeChat([event.message]);
     },
+    onInningsSummary: (event) => {
+      setLatestSummaryEvent(event);
+    },
     onReconnect: handleReconnect,
     onSynced: handleSynced,
   });
@@ -407,7 +421,7 @@ export function MatchCentrePage() {
           <div className="kb-card p-5">
             <Skeleton active paragraph={{ rows: 3 }} />
           </div>
-          <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
+          <div className="grid gap-4 lg:grid-cols-[1.52fr_1fr]">
             <div className="kb-card p-5">
               <Skeleton active paragraph={{ rows: 8 }} />
             </div>
@@ -429,6 +443,7 @@ export function MatchCentrePage() {
             firstInningsSummary={state.firstInningsSummary}
             targetRuns={state.targetRuns}
             latestBall={latestBall}
+            cycleBalls={state.cycleBalls}
             connectionStatus={connectionStatus}
             hasGap={hasGap}
             scoreTick={state.scoreTick}
@@ -438,32 +453,64 @@ export function MatchCentrePage() {
           <RecentDeliveries balls={state.cycleBalls} />
 
           {/* Single mounted instance of every feature panel (no duplicate DOM/queries/effects) */}
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(340px,1fr)] lg:items-start">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.52fr)_minmax(340px,1fr)] lg:items-start">
             <div className="min-w-0 space-y-4">
               <div
                 role="tablist"
                 aria-label="Match centre sections"
-                className="kb-scrollbar-none flex gap-1.5 overflow-x-auto rounded-xl border border-[var(--kb-border)] bg-[var(--kb-surface)] p-1.5 lg:inline-flex lg:gap-1 lg:p-1"
+                onKeyDown={(e) => {
+                  const idx = tabList.findIndex((t) => t.id === effectivePrimaryTab);
+                  if (idx === -1) return;
+                  let nextIdx: number | null = null;
+                  if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabList.length;
+                  else if (e.key === 'ArrowLeft')
+                    nextIdx = (idx - 1 + tabList.length) % tabList.length;
+                  else if (e.key === 'Home') nextIdx = 0;
+                  else if (e.key === 'End') nextIdx = tabList.length - 1;
+                  if (nextIdx !== null) {
+                    e.preventDefault();
+                    const nextTab = tabList[nextIdx];
+                    setActiveTab(nextTab.id);
+                    const btn = document.getElementById(`match-tab-${nextTab.id}`);
+                    btn?.focus();
+                    if (typeof btn?.scrollIntoView === 'function') {
+                      btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                    }
+                  }
+                }}
+                className="kb-scrollbar-none flex gap-1.5 overflow-x-auto rounded-xl border border-kb-border bg-kb-surface p-1.5 lg:inline-flex lg:gap-1 lg:p-1"
               >
                 {tabList.map((tab) => {
                   const Icon = tab.icon;
                   const selected = effectivePrimaryTab === tab.id;
+                  const isAiTab = tab.id === 'ask';
                   return (
                     <button
                       key={tab.id}
                       id={`match-tab-${tab.id}`}
                       role="tab"
                       type="button"
+                      tabIndex={selected ? 0 : -1}
                       aria-selected={selected}
                       aria-controls={`match-panel-${tab.id}`}
-                      onClick={() => setActiveTab(tab.id)}
+                      onClick={(e) => {
+                        setActiveTab(tab.id);
+                        if (typeof e.currentTarget.scrollIntoView === 'function') {
+                          e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                        }
+                      }}
                       className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors lg:px-4 lg:text-sm ${
                         selected
-                          ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40 lg:bg-[var(--kb-elevated)] lg:text-[var(--kb-text)] lg:ring-[var(--kb-border)]'
-                          : 'text-[var(--kb-text-muted)] hover:bg-[var(--kb-elevated)] hover:text-[var(--kb-text)]'
+                          ? isAiTab
+                            ? 'bg-violet-500/20 text-violet-200 ring-1 ring-violet-400/45'
+                            : 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40 lg:bg-kb-elevated lg:text-kb-text lg:ring-kb-border'
+                          : 'text-kb-text-muted hover:bg-kb-elevated hover:text-kb-text'
                       }`}
                     >
-                      <Icon className="h-3.5 w-3.5 lg:h-4 lg:w-4" aria-hidden="true" />
+                      <Icon
+                        className={`h-3.5 w-3.5 lg:h-4 lg:w-4 ${isAiTab ? 'text-kb-ai' : ''}`}
+                        aria-hidden="true"
+                      />
                       {tab.label}
                     </button>
                   );
@@ -493,6 +540,31 @@ export function MatchCentrePage() {
               {effectivePrimaryTab === 'ask' ? (
                 <div id="match-panel-ask" role="tabpanel" aria-labelledby="match-tab-ask">
                   <AskMatchPanel matchId={state.match.id} isOffline={isOffline} />
+                </div>
+              ) : null}
+
+              {effectivePrimaryTab === 'analytics' ? (
+                <div
+                  id="match-panel-analytics"
+                  role="tabpanel"
+                  aria-labelledby="match-tab-analytics"
+                >
+                  <Suspense
+                    fallback={
+                      <div className="kb-card p-5" role="status" aria-label="Loading analytics">
+                        <Skeleton active paragraph={{ rows: 6 }} />
+                      </div>
+                    }
+                  >
+                    <AnalyticsPanel
+                      match={state.match}
+                      latestBall={latestBall}
+                      connectionStatus={connectionStatus}
+                      isOffline={isOffline}
+                      reconnectTick={analyticsReconnectTick}
+                      latestSummaryEvent={latestSummaryEvent}
+                    />
+                  </Suspense>
                 </div>
               ) : null}
 

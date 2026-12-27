@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import type { ConnectionStatus } from '../../types/realtime';
 import { AppHeader } from './AppHeader';
 
@@ -25,13 +26,33 @@ export function AppLayout({
         hasGap={hasGap}
         onRetryConnection={onRetryConnection}
       />
-      <main id="main-content" className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 sm:px-6 sm:py-6">
+      <main
+        id="main-content"
+        className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6 sm:py-8"
+      >
         {children}
       </main>
-      <footer className="border-t border-[var(--kb-border)] bg-[var(--kb-bg)] py-4">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 text-xs text-[var(--kb-text-muted)] sm:flex-row sm:px-6">
-          <span>Krikbuzz Live — Simulated T20 match centre powered by PostgreSQL, WebSockets &amp; Gemini AI</span>
-          <span>Every ball. Every moment.</span>
+      <footer className="border-t border-[var(--kb-border)] bg-[var(--kb-bg)] py-5">
+        <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-2 px-4 text-xs text-[var(--kb-text-muted)] sm:flex-row sm:items-center sm:px-6">
+          <span className="font-semibold text-white">
+            Krikbuzz Live
+            <span className="hidden sm:inline"> • Every ball. Every moment.</span>
+          </span>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link
+              to="/"
+              className="hidden font-medium text-slate-300 no-underline hover:text-white sm:inline"
+            >
+              Matches
+            </Link>
+            <Link
+              to="/match/demo"
+              className="hidden font-medium text-slate-300 no-underline hover:text-white sm:inline"
+            >
+              Live Match
+            </Link>
+            <span>Simulated cricket match data. Predictions award points only.</span>
+          </div>
         </div>
       </footer>
     </div>

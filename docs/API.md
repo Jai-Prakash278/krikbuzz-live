@@ -8,7 +8,7 @@
 - **Local Swagger UI:** `http://localhost:3000/api/docs`
 - **Content-Type:** `application/json`
 
-No breaking REST or WebSocket contract changes were introduced in P12.2–P12.5.3.
+No breaking REST or WebSocket contract changes were introduced in P12.2–P12.5.3. Phase P13.2 adds opt-in innings summary endpoints and the `innings_summary` WebSocket event locally, Phase P13.3 adds match player list, snapshot-consistent player stats, and AI player analysis endpoints locally, and Phase P13.4 adds the read-only Worm Chart endpoint locally (**none yet deployed to production**).
 
 ## Global Conventions
 
@@ -43,6 +43,8 @@ In `production`, `500`/unhandled errors return `"Internal server error"` with no
 | `POST /api/matches/:id/predictions` (IP) | `30` req / `60s` (`PREDICTION_THROTTLE_LIMIT`) | `429` |
 | `POST /api/matches/:id/chat` (per `userId`) | `5` attempts / rolling `10s` (all matches) | `429` + `Retry-After` |
 | `POST /api/matches/:id/ask` (per `userId`) | `3` requests / rolling `60s` | `429` + `Retry-After` |
+| `POST /api/matches/:id/innings-summaries/:inningsNumber/generate` *(P13.2, per `userId`)* | `3` requests / rolling `60s` | `429` + `Retry-After` |
+| `POST /api/matches/:id/players/:playerId/analysis` *(P13.3, per `userId`)* | `3` requests / rolling `60s` (shared across players & matches) | `429` + `Retry-After` |
 | `GET /api/health` | Exempt (`@SkipThrottle()`) | — |
 
 ---
@@ -67,6 +69,12 @@ In `production`, `500`/unhandled errors return `"Internal server error"` with no
 | `GET` | `/api/matches/:id/chat` | Public | Supporting |
 | `GET` | `/api/matches/:id/commentary` | Public | Supporting |
 | `POST` | `/api/matches/:id/ask` | Bearer (`FAN`/`ADMIN`) | Mandatory |
+| `GET` | `/api/matches/:id/innings-summaries` | Public | Bonus (G2, P13.2 local) |
+| `POST` | `/api/matches/:id/innings-summaries/:inningsNumber/generate` | Bearer (`FAN`/`ADMIN`) | Bonus (G2, P13.2 local) |
+| `GET` | `/api/matches/:id/players` | Public | Bonus (P13.3 local) |
+| `GET` | `/api/matches/:id/players/:playerId/stats` | Public | Bonus (P13.3 local) |
+| `POST` | `/api/matches/:id/players/:playerId/analysis` | Bearer (`FAN`/`ADMIN`) | Bonus (P13.3 local) |
+| `GET` | `/api/matches/:id/worm` | Public | Bonus (P13.4 local) |
 | `WS` | `/ws?matchId=<id>&since=<seq>` | Public (native RFC 6455) | Mandatory |
 
 ---
@@ -309,6 +317,73 @@ Grounded Q&A against authoritative PostgreSQL match statistics (`3` req / `60s` 
   - `supported` — `false` (HTTP `200`, zero Gemini quota consumed) for unsupported facts (weather, stadium attendance, toss, injuries, real-world players) or prompt-injection attempts.
 - **Errors:** `400` invalid DTO, `401` guest, `404` unknown match, `429` rate limit (`Retry-After`).
 
+### `GET /api/matches/:id/innings-summaries` *(Bonus G2 — P13.2 local, not yet deployed)*
+Returns persisted innings summaries for a match cycle (defaults to current cycle), ordered by `inningsNumber ASC`.
+- **Query Params:** `cycleNumber` *(optional positive safe integer)*.
+- **200 OK:**
+  ```json
+  {
+    "matchId": "demo",
+    "cycleNumber": 14,
+    "summaries": [
+      {
+        "matchId": "demo",
+        "cycleNumber": 14,
+        "inningsNumber": 1,
+        "asOfSeq": 3180,
+        "status": "FALLBACK",
+        "source": "TEMPLATE",
+        "summary": "India finished on 142/6 in 20.0 overs at 7.10 RR against Australia.",
+        "highlights": ["...", "...", "..."],
+        "statsSnapshot": { "...": "verified persisted innings stats" },
+        "generatedAt": null,
+        "updatedAt": "2026-12-26T10:00:00.000Z"
+      }
+    ]
+  }
+  ```
+- **Errors:** `400` invalid `cycleNumber`, `404` unknown match.
+
+### `POST /api/matches/:id/innings-summaries/:inningsNumber/generate` *(Bonus G2 — P13.2 local, not yet deployed)*
+Requests an asynchronous AI upgrade for an already-completed innings (`inningsNumber` must be `1` or `2`; rate limit `3` / `60s` / `userId`). Never blocks HTTP on Gemini.
+- **Request:** `{ "cycleNumber": 14 }`
+- **202 Accepted (`outcome: "QUEUED"`):** Claimed for async generation; deterministic content remains readable until Gemini succeeds or falls back.
+- **200 OK (`outcome: "ALREADY_GENERATED"` | `"ALREADY_PROCESSING"`):** Idempotent reuse when already AI-generated or actively claimed.
+- **Errors:** `400` invalid `inningsNumber`/`cycleNumber`, `401` guest, `404` unknown match/innings, `409` innings not yet completed, `429` per-user rate limit (`3` / `60s` / `userId`, `Retry-After`), `503` rate-limiter saturation capacity reached (`Retry-After`; active restrictions are never evicted).
+- **Note:** Automated grounding validation reduces hallucination risk heuristically; it cannot mathematically guarantee zero hallucinations.
+
+### `GET /api/matches/:id/players` *(Bonus P13.3 local, not yet deployed)*
+Returns both match squads ordered deterministically (`teamA`, `teamB`, players by `battingOrder ASC`), including players who have not yet batted or bowled. Reuses `MatchMetadataCacheService`; zero AI calls.
+- **200 OK:** `{ "matchId": "demo", "teams": [{ "id": "...", "name": "India", "shortName": "IND", "players": [{ "id": "...", "name": "...", "role": "BATTER", "battingOrder": 1 }] }] }`
+- **Errors:** `404` unknown match.
+
+### `GET /api/matches/:id/players/:playerId/stats` *(Bonus P13.3 local, not yet deployed)*
+Returns immutable snapshot-consistent batting and bowling statistics read via a single-statement PostgreSQL MVCC query scoped to the requested match, cycle, and innings scope, with `asOfSeq` set to the highest `seq` included in the snapshot (no match row locks; zero AI calls).
+- **Query Params:** `cycleNumber` *(optional positive int; defaults to current cycle)*, `innings` *(`"1" | "2" | "match"`, default `"match"`)*.
+- **Simulator semantics:** `ballsFaced` counts legal deliveries + `NO_BALL` (`WIDE` excluded); `batting.dotBalls` counts balls faced with `batterRuns === 0` (incl. wickets & 0-run no-balls); `bowling.dotBalls` counts `outcome === DOT`; `bowling.economy` uses `legalBalls` (not decimal overs). All recorded extras are wides/no-balls and all wickets are bowler-credited (no byes, leg-byes, or run-outs yet). Zero denominators always return `0`.
+- **Errors:** `400` invalid UUID / `cycleNumber` / `innings`, `404` unknown match / player outside match squads / unknown cycle.
+
+### `POST /api/matches/:id/players/:playerId/analysis` *(Bonus P13.3 local, not yet deployed)*
+Generates grounded structured AI player analysis (`player-analysis-v1`) using the exact immutable snapshot fed to Gemini (`3` req / `60s` / `userId` shared across players and matches; `FAN` and `ADMIN` authorized).
+- **Request:** `{ "cycleNumber": 14, "inningsScope": "match" }` *(both optional; no free-text prompt accepted; unexpected fields rejected with `400`)*.
+- **200 OK:** `{ "matchId": "demo", "cycleNumber": 14, "inningsScope": "match", "asOfSeq": 3180, "source": "AI" | "DATABASE", "stats": { ... }, "analysis": { "overview": "...", "strengths": "...", "impact": "...", "areasForImprovement": "..." } }`
+- **Caching & coalescing:** Bounded FIFO cache (`200` entries, `5 min` TTL for `AI` and immutable insufficient-data responses; transient failures/invalid outputs are **not** cached). Concurrent identical snapshot requests coalesce onto one provider execution (max `4` simultaneous new in-flight analyses).
+- **Quota & fallback:** Uses `PLAYER_ANALYSIS` daily budget (`15/day`) inside the background minute tier (`12 - 2 = 10 RPM`, preserving the 2 mandatory interactive slots). Cache hits and insufficient-data responses consume `0` Gemini calls. Any failure or validation rejection returns `source: "DATABASE"` deterministic analysis.
+- **Errors:** `400` invalid UUID/body/unexpected field, `401` guest, `404` unknown match/player/cycle, `429` per-user rate limit (`3` / `60s` / `userId`, `Retry-After`), `503` rate-limiter saturation capacity reached (`Retry-After`; active restrictions are never evicted).
+
+### `GET /api/matches/:id/worm` *(Bonus P13.4 local, not yet deployed)*
+Returns snapshot-consistent, read-only Worm Chart progression series for a match cycle (`0` Gemini calls, `0` DB writes, no new WS event).
+- **Query Params:** `cycleNumber` *(optional positive safe integer; defaults to current cycle; duplicate/invalid values return `400`)*.
+- **Snapshot & progression rules:**
+  - Read via a single read-only `REPEATABLE READ` transaction (no `FOR UPDATE` locks) reusing `IDX_balls_over_lookup` and `MatchMetadataCacheService`.
+  - Every innings starts with a synthetic origin point (`seq: null`, `legalBalls: 0`, `overs: "0.0"`, `runs: 0`, `wickets: 0`).
+  - Horizontal axis uses `legalBallsAfter` (integer, never decimal overs); vertical axis uses `scoreAfter`. Illegal deliveries (`WIDE`/`NO_BALL`) share the current `legalBalls` coordinate while increasing `runs`.
+  - Unique delivery identity is `seq`; unstarted innings 2 is omitted (matching simulator creation lifecycle); completed innings are never padded to 20 overs.
+  - Wicket points carry `isWicket`, `wickets`, `batterName`, and `bowlerName` (no dismissal types invented).
+- **Errors:** `400` invalid or duplicate `cycleNumber`, `404` unknown match or unknown cycle.
+- **Note on abbreviated examples:** Any illustrative Worm Chart JSON payload showing only a subset of `points` omits intervening deliveries; real API responses include **every** persisted delivery in ascending `seq` order with no truncation or padding.
+- **P13.5 live reconciliation contract (implemented locally in `AnalyticsPanel`):** Fetch `GET /worm` once, capture `asOfSeq`, buffer live balls arriving during load, then append incoming WS `ball` events matching `(matchId, cycleNumber)` with `seq > asOfSeq` (ignore duplicates, start innings 2 when first ball arrives, reset on cycle rollover, ignore stale REST responses arriving with lower `asOfSeq`).
+
 ---
 
 ## WebSocket API Reference
@@ -376,6 +451,22 @@ Grounded Q&A against authoritative PostgreSQL match statistics (`3` req / `60s` 
 5. **`commentary`** *(non-ball; recover via `GET /commentary`)*
    ```json
    { "type": "commentary", "matchId": "demo", "cycleNumber": 1, "seq": 25, "commentary": "Crisp four runs off Lachlan Price. Score is 40/1.", "source": "AI", "updatedAt": "2026-12-25T10:00:12.000Z" }
+   ```
+
+6. **`innings_summary`** *(P13.2 local, non-ball; does not advance delivery replay cursor `seq`; recover via `GET /innings-summaries`)*
+   ```json
+   {
+     "type": "innings_summary",
+     "matchId": "demo",
+     "cycleNumber": 14,
+     "inningsNumber": 1,
+     "asOfSeq": 3180,
+     "status": "GENERATED",
+     "source": "AI",
+     "summary": "India finished on 142/6 in 20.0 overs at 7.10 RR against Australia.",
+     "highlights": ["...", "...", "..."],
+     "updatedAt": "2026-12-26T10:00:12.000Z"
+   }
    ```
 
 Only `ball` events advance a client's `since` cursor.

@@ -51,14 +51,15 @@ export function LeaderboardPanel({
         <ol className="space-y-1.5">
           {entries.slice(0, 10).map((entry) => {
             const isMe = user?.id === entry.userId;
+            const isFirst = entry.rank === 1;
             const rankTone =
               entry.rank === 1
-                ? 'bg-amber-500/20 text-amber-300 ring-amber-500/40'
+                ? 'bg-amber-500/20 text-kb-australia ring-amber-400/45'
                 : entry.rank === 2
-                  ? 'bg-slate-400/20 text-slate-200 ring-slate-400/40'
+                  ? 'bg-slate-400/20 text-kb-text-secondary ring-slate-400/40'
                   : entry.rank === 3
                     ? 'bg-orange-500/20 text-orange-300 ring-orange-500/40'
-                    : 'bg-[var(--kb-bg)] text-[var(--kb-text-muted)] ring-[var(--kb-border)]';
+                    : 'bg-kb-bg text-kb-text-muted ring-kb-border';
 
             return (
               <li
@@ -66,7 +67,9 @@ export function LeaderboardPanel({
                 className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs ${
                   isMe
                     ? 'border-emerald-500/50 bg-emerald-500/10'
-                    : 'border-[var(--kb-border)] bg-[var(--kb-elevated)]/60'
+                    : isFirst
+                      ? 'border-amber-400/40 bg-kb-inset'
+                      : 'border-kb-border bg-kb-elevated/60'
                 }`}
               >
                 <div className="flex min-w-0 items-center gap-2.5">

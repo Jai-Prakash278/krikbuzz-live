@@ -86,6 +86,7 @@ describe('Commentary Worker & Shared AI Quota (live PostgreSQL E2E — mocked AI
     await dataSource.query('DELETE FROM "ai_quota_usage"');
     await dataSource.query('DELETE FROM "chat_messages"');
     await dataSource.query('DELETE FROM "predictions"');
+    await dataSource.query('DELETE FROM "innings_summaries"');
     await dataSource.query('DELETE FROM "balls"');
     await dataSource.query('DELETE FROM "innings"');
     await dataSource.query('DELETE FROM "matches"');

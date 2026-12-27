@@ -6,16 +6,27 @@ interface OutcomePillProps {
   size?: 'sm' | 'md';
 }
 
+/**
+ * Shared semantic cricket delivery marker using approved UI3.1 palette:
+ * - FOUR: emerald green (#22C55E)
+ * - SIX: sky blue (#38BDF8)
+ * - WICKET: red (#EF4444)
+ * - WIDE / NO_BALL: amber (#F59E0B)
+ * - DOT ('0'): muted neutral
+ * - SINGLE / DOUBLE / TRIPLE: neutral slate
+ */
 export function OutcomePill({ outcome, size = 'md' }: OutcomePillProps) {
-  let colorClass = 'bg-slate-700/80 text-slate-100 border-slate-600/80';
-  if (outcome === 'FOUR') {
-    colorClass = 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50';
+  let colorClass = 'bg-slate-700/75 text-slate-100 border-slate-500/60';
+  if (outcome === 'DOT') {
+    colorClass = 'bg-kb-inset text-kb-text-muted border-kb-border';
+  } else if (outcome === 'FOUR') {
+    colorClass = 'bg-emerald-500/15 text-[#22c55e] border-emerald-500/50';
   } else if (outcome === 'SIX') {
-    colorClass = 'bg-violet-500/20 text-violet-300 border-violet-500/50';
+    colorClass = 'bg-sky-500/15 text-[#38bdf8] border-sky-400/55';
   } else if (outcome === 'WICKET') {
-    colorClass = 'bg-red-500/20 text-red-300 border-red-500/50';
+    colorClass = 'bg-red-500/15 text-[#f87171] border-red-500/55';
   } else if (outcome === 'WIDE' || outcome === 'NO_BALL') {
-    colorClass = 'bg-amber-500/20 text-amber-200 border-amber-500/50';
+    colorClass = 'bg-amber-500/15 text-[#fbbf24] border-amber-500/50';
   }
 
   const sizeClass =
@@ -23,9 +34,10 @@ export function OutcomePill({ outcome, size = 'md' }: OutcomePillProps) {
 
   return (
     <span
+      data-outcome={outcome}
       aria-label={formatOutcomeLabel(outcome)}
       title={formatOutcomeLabel(outcome)}
-      className={`inline-flex shrink-0 items-center justify-center rounded-full border font-bold tabular-nums ${sizeClass} ${colorClass}`}
+      className={`kb-tabular inline-flex shrink-0 items-center justify-center rounded-full border font-bold ${sizeClass} ${colorClass}`}
     >
       {formatOutcomeShort(outcome)}
     </span>

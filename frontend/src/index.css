@@ -1,42 +1,166 @@
 @import "tailwindcss";
 
+/* Self-hosted SIL OFL 1.1 webfonts (zero external runtime requests) */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/fonts/inter-latin-var.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/barlow-condensed-700-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('/fonts/barlow-condensed-800-latin.woff2') format('woff2');
+}
+
+/* Tailwind CSS v4 theme bridge — references single source of truth variables */
+@theme inline {
+  --color-kb-bg: var(--kb-bg);
+  --color-kb-surface: var(--kb-surface);
+  --color-kb-elevated: var(--kb-elevated);
+  --color-kb-inset: var(--kb-inset);
+  --color-kb-border: var(--kb-border);
+  --color-kb-border-hover: var(--kb-border-hover);
+  --color-kb-text: var(--kb-text);
+  --color-kb-text-secondary: var(--kb-text-secondary);
+  --color-kb-text-muted: var(--kb-text-muted);
+  --color-kb-accent: var(--kb-accent);
+  --color-kb-accent-hover: var(--kb-accent-hover);
+  --color-kb-accent-fg: var(--kb-accent-fg);
+  --color-kb-ai: var(--kb-ai);
+  --color-kb-india: var(--kb-team-ind);
+  --color-kb-australia: var(--kb-team-aus);
+  --color-kb-wicket: var(--kb-danger);
+  --color-kb-extras: var(--kb-warning);
+  --color-kb-four: var(--kb-four);
+  --color-kb-six: var(--kb-six);
+  --font-sans: var(--kb-font-sans);
+  --font-display: var(--kb-font-display);
+  --radius-kb-sm: var(--kb-radius-sm);
+  --radius-kb-md: var(--kb-radius-md);
+  --radius-kb-lg: var(--kb-radius-lg);
+  --radius-kb-xl: var(--kb-radius-xl);
+}
+
 :root {
   color-scheme: dark;
-  --kb-bg: #0b1120;
-  --kb-surface: #151e2e;
-  --kb-elevated: #1e293b;
-  --kb-accent: #22c55e;
-  --kb-accent-dim: rgba(34, 197, 94, 0.14);
+
+  /* Surfaces & borders */
+  --kb-bg: #080d18;
+  --kb-surface: #101828;
+  --kb-elevated: #172235;
+  --kb-inset: #0b111e;
+  --kb-border: #243248;
+  --kb-border-hover: #334663;
+  --kb-divider: #1d2a3d;
+
+  /* Text */
   --kb-text: #f8fafc;
+  --kb-text-secondary: #cbd5e1;
   --kb-text-muted: #94a3b8;
-  --kb-border: #263449;
+
+  /* Brand & AI */
+  --kb-accent: #22c55e;
+  --kb-accent-hover: #16a34a;
+  --kb-accent-active: #15803d;
+  --kb-accent-fg: #052e16;
+  --kb-accent-dim: rgba(34, 197, 94, 0.14);
+  --kb-accent-border: rgba(34, 197, 94, 0.42);
+
+  --kb-ai: #a78bfa;
+  --kb-ai-hover: #c4b5fd;
+  --kb-ai-dim: rgba(167, 139, 250, 0.14);
+  --kb-ai-border: rgba(167, 139, 250, 0.45);
+
+  /* Cricket semantic palette */
+  --kb-team-ind: #38bdf8;
+  --kb-team-ind-dim: rgba(56, 189, 248, 0.14);
+  --kb-team-ind-border: rgba(56, 189, 248, 0.48);
+
+  --kb-team-aus: #facc15;
+  --kb-team-aus-dim: rgba(250, 204, 21, 0.14);
+  --kb-team-aus-border: rgba(250, 204, 21, 0.48);
+
+  --kb-four: #22c55e;
+  --kb-six: #38bdf8;
   --kb-danger: #ef4444;
   --kb-danger-dim: rgba(239, 68, 68, 0.14);
+  --kb-danger-border: rgba(239, 68, 68, 0.45);
   --kb-warning: #f59e0b;
   --kb-warning-dim: rgba(245, 158, 11, 0.14);
-  --kb-ai: #a78bfa;
-  --kb-ai-dim: rgba(167, 139, 250, 0.14);
-  font-family:
+  --kb-warning-border: rgba(245, 158, 11, 0.45);
+  --kb-info: #38bdf8;
+  --kb-info-dim: rgba(56, 189, 248, 0.14);
+
+  /* Typography */
+  --kb-font-sans:
     'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
     Arial, sans-serif;
+  --kb-font-display:
+    'Barlow Condensed', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  /* Radii */
+  --kb-radius-sm: 4px;
+  --kb-radius-md: 8px;
+  --kb-radius-lg: 12px;
+  --kb-radius-xl: 16px;
+  --kb-radius-full: 9999px;
+
+  /* Layout */
+  --kb-container-max: 1280px;
+  --kb-header-height-mobile: 56px;
+  --kb-header-height-desktop: 64px;
+
+  /* Elevation (restrained — overlays only) */
+  --kb-shadow-overlay: 0 12px 32px rgba(2, 6, 23, 0.55);
+
+  /* Motion */
+  --kb-motion-fast: 120ms;
+  --kb-motion-standard: 180ms;
+  --kb-motion-surface: 240ms;
+  --kb-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  font-family: var(--kb-font-sans);
   background-color: var(--kb-bg);
   color: var(--kb-text);
 }
 
 @layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
   html,
   body {
     margin: 0;
     min-height: 100vh;
     background-color: var(--kb-bg);
     color: var(--kb-text);
-    overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
   #root {
     min-height: 100vh;
+  }
+
+  ::selection {
+    background-color: rgba(34, 197, 94, 0.28);
+    color: var(--kb-text);
   }
 
   a:focus-visible,
@@ -50,6 +174,15 @@
   }
 }
 
+.kb-display {
+  font-family: var(--kb-font-display);
+  letter-spacing: -0.01em;
+}
+
+.kb-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
 .skip-link {
   position: absolute;
   left: -9999px;
@@ -57,25 +190,133 @@
   z-index: 100;
   padding: 0.75rem 1rem;
   background-color: var(--kb-accent);
-  color: #052e16;
+  color: var(--kb-accent-fg);
   font-weight: 700;
-  border-radius: 0 0 0.5rem 0;
+  border-radius: 0 0 var(--kb-radius-md) 0;
 }
 
 .skip-link:focus {
   left: 0;
 }
 
+/* Shared surface primitives */
 .kb-card {
   background-color: var(--kb-surface);
   border: 1px solid var(--kb-border);
-  border-radius: 0.875rem;
+  border-radius: var(--kb-radius-xl);
 }
 
 .kb-card-elevated {
   background-color: var(--kb-elevated);
   border: 1px solid var(--kb-border);
-  border-radius: 0.75rem;
+  border-radius: var(--kb-radius-lg);
+}
+
+.kb-card-inset {
+  background-color: var(--kb-inset);
+  border: 1px solid var(--kb-divider);
+  border-radius: var(--kb-radius-lg);
+}
+
+.kb-card-ai {
+  background-color: var(--kb-surface);
+  border: 1px solid var(--kb-ai-border);
+  border-radius: var(--kb-radius-xl);
+}
+
+/* Shared button variants (for plain HTML links/buttons alongside AntD) */
+.kb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: var(--kb-radius-md);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1;
+  transition:
+    background-color var(--kb-motion-fast) var(--kb-ease-out),
+    border-color var(--kb-motion-fast) var(--kb-ease-out),
+    color var(--kb-motion-fast) var(--kb-ease-out),
+    opacity var(--kb-motion-fast) var(--kb-ease-out);
+}
+
+.kb-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.kb-btn-primary {
+  background-color: var(--kb-accent);
+  color: var(--kb-accent-fg);
+  border: 1px solid transparent;
+}
+
+.kb-btn-primary:hover:not(:disabled) {
+  background-color: var(--kb-accent-hover);
+}
+
+.kb-btn-secondary {
+  background-color: var(--kb-elevated);
+  color: var(--kb-text);
+  border: 1px solid var(--kb-border);
+}
+
+.kb-btn-secondary:hover:not(:disabled) {
+  border-color: var(--kb-border-hover);
+  background-color: #1e2c44;
+}
+
+.kb-btn-ai {
+  background-color: var(--kb-ai-dim);
+  color: #ddd6fe;
+  border: 1px solid var(--kb-ai-border);
+}
+
+.kb-btn-ai:hover:not(:disabled) {
+  background-color: rgba(167, 139, 250, 0.22);
+  border-color: var(--kb-ai-hover);
+}
+
+.kb-btn-ghost {
+  background-color: transparent;
+  color: var(--kb-text-secondary);
+  border: 1px solid transparent;
+}
+
+.kb-btn-ghost:hover:not(:disabled) {
+  background-color: var(--kb-elevated);
+  color: var(--kb-text);
+}
+
+.kb-btn-danger {
+  background-color: var(--kb-danger-dim);
+  color: #fca5a5;
+  border: 1px solid var(--kb-danger-border);
+}
+
+.kb-btn-danger:hover:not(:disabled) {
+  background-color: rgba(239, 68, 68, 0.22);
+}
+
+/* Subtle custom dark scrollbar */
+.kb-scroll-dark {
+  scrollbar-width: thin;
+  scrollbar-color: #2c3e59 transparent;
+}
+
+.kb-scroll-dark::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.kb-scroll-dark::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.kb-scroll-dark::-webkit-scrollbar-thumb {
+  background-color: #2c3e59;
+  border-radius: 9999px;
 }
 
 .kb-scrollbar-none {
@@ -111,8 +352,36 @@
   }
 }
 
+@keyframes kb-ball-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(3px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes kb-ai-upgrade {
+  0% {
+    background-color: rgba(167, 139, 250, 0.16);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
 .kb-score-flash {
-  animation: kb-score-pulse 420ms ease-out;
+  animation: kb-score-pulse 220ms var(--kb-ease-out);
+}
+
+.kb-ball-enter {
+  animation: kb-ball-enter 180ms var(--kb-ease-out);
+}
+
+.kb-ai-upgrade {
+  animation: kb-ai-upgrade 240ms var(--kb-ease-out);
 }
 
 .kb-live-pulse {
@@ -120,19 +389,38 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+
   .kb-score-flash,
+  .kb-ball-enter,
+  .kb-ai-upgrade,
   .kb-live-pulse {
     animation: none;
   }
+
+  .kb-btn {
+    transition: none;
+  }
 }
 
-/* Ant Design dark-surface harmony tweaks */
+/* Restrained Ant Design dark-surface harmony */
 .ant-alert {
-  border-radius: 0.75rem;
+  border-radius: var(--kb-radius-lg);
 }
 
-.ant-modal-content,
-.ant-drawer-content {
-  background-color: var(--kb-surface) !important;
-  color: var(--kb-text) !important;
+.ant-dropdown .ant-dropdown-menu {
+  background-color: var(--kb-elevated);
+  border: 1px solid var(--kb-border);
+  box-shadow: var(--kb-shadow-overlay);
+}
+
+.ant-modal .ant-modal-content,
+.ant-drawer .ant-drawer-content {
+  background-color: var(--kb-surface);
+  color: var(--kb-text);
+  border: 1px solid var(--kb-border);
 }

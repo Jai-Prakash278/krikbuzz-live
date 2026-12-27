@@ -42,6 +42,7 @@ flowchart LR
 | `chat` | `ChatMessage` entity, `ChatRateLimitService` (`5 / 10s / user`), moderation integration, cursor-paginated history, post-commit WS broadcast | `matches`, `ai`, `realtime` |
 | `commentary` | Deterministic `TEMPLATE` generator, prompt/validator, async `CommentaryWorkerService`, `GET /commentary` recovery | `matches`, `ai`, `realtime` |
 | `match-qa` | `MatchStatsService` (SQL aggregates), intent classifier, `MatchQaRateLimitService` (`3 / 60s / user`), bounded snapshot cache, `POST /ask` | `matches`, `ai` |
+| `match-analytics` *(P13.2–P13.4 local, not yet deployed)* | Shared innings stats aggregation, persistent `innings_summaries` with fenced async worker (G2), immutable player stats snapshots (`GET /players`, `GET /players/:playerId/stats`), cached & coalesced grounded player analysis (`POST /players/:playerId/analysis`), and read-only `REPEATABLE READ` Worm Chart progression (`GET /worm`) | `matches`, `simulator` (`MatchMetadataCacheService`), `ai`, `realtime` |
 
 Global infrastructure (`backend/src/common/`, `backend/src/config/`, `app.setup.ts`) applies:
 - Global prefix `/api`, Helmet headers, strict CORS allowlist (returns `false` cleanly without throwing 500), configurable `TRUST_PROXY`.
@@ -59,6 +60,7 @@ Global infrastructure (`backend/src/common/`, `backend/src/config/`, `app.setup.
 - **API & Query Layer (`services/`, `lib/apiError.ts`)**: Centralized Axios client (`10s` timeout), explicit per-request Bearer header attachment, normalized error shapes (`400`/`401`/`403`/`404`/`409`/`422`/`429`/`503`/network), TanStack Query for list/user-prediction mutations.
 - **Live Match State (`features/matches/matchStateReducer.ts`)**: Single authoritative reducer holding `match`, `cycleBalls` (active cycle only), `firstInningsSummary`, `targetRuns`, `lastSeq`, `predictionWindow`, and `leaderboard`. Guards against stale REST snapshots, duplicates, old-cycle mixing, and commentary downgrades.
 - **Cycle-Scoped Initialization**: Fetches `GET /api/matches/:id` first, then `GET /api/matches/:id/balls?since=0&cycleNumber=<currentCycle>`, avoiding downloading unbounded historical cycles on page load.
+- **Lazy-Loaded Analytics Tab (`features/analytics/`, P13.5 local, not yet deployed)**: Mounted only when the `Analytics` tab is selected (single instance across desktop and mobile). Composes `WormChart` (custom accessible SVG, no extra chart library, buffered live WS ball reconciliation), `InningsSummaryPanel` (TanStack Query + live `innings_summary` WS merges that never downgrade `AI` to `TEMPLATE`), and `PlayerPerformancePanel` (searchable squad selector, backend-authoritative batting/bowling stats, explicit on-demand AI analysis with request-generation race guards and snapshot-staleness banner).
 
 ---
 

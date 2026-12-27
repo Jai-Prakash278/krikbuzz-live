@@ -61,9 +61,11 @@ Never copy real secrets into Git or frontend variables.
 | `GEMINI_MAX_CONCURRENT_REQUESTS` | No | `10` | Max simultaneous Gemini calls |
 | `AI_DAILY_TOTAL_BUDGET` | No | `450` | Daily cap (`America/Los_Angeles` reset) |
 | `AI_MINUTE_TOTAL_BUDGET` | No | `12` | Rolling 60s cap (2 reserved for interactive) |
-| `AI_DAILY_COMMENTARY_BUDGET` | No | `225` | Daily commentary request cap |
-| `AI_DAILY_CHAT_MODERATION_BUDGET` | No | `110` | Daily chat moderation cap |
-| `AI_DAILY_MATCH_QA_BUDGET` | No | `90` | Daily Q&A request cap |
+| `AI_DAILY_COMMENTARY_BUDGET` | No | `180` | Daily commentary request cap (updated in P13.2; live Render still uses prior deploy until pushed) |
+| `AI_DAILY_CHAT_MODERATION_BUDGET` | No | `110` | Daily chat moderation cap *(exact name; not `AI_DAILY_CHAT_BUDGET`)* |
+| `AI_DAILY_MATCH_QA_BUDGET` | No | `90` | Daily Q&A request cap *(exact name; not `AI_DAILY_QA_BUDGET`)* |
+| `AI_DAILY_INNINGS_SUMMARY_BUDGET` | No | `30` | Daily innings summary cap (P13.2, background minute tier) |
+| `AI_DAILY_PLAYER_ANALYSIS_BUDGET` | No | `15` | Daily player analysis cap (P13.3, background minute tier; local, pending deploy) |
 | `AI_DAILY_RETRY_RESERVE` | No | `25` | Daily cap for transient retries |
 | `AI_QUOTA_COOLDOWN_MS` | No | `60000` | Cooldown after provider `429` |
 | `AI_COMMENTARY_ENABLED` | No | `true` (non-test) | Enables async commentary worker |
@@ -71,6 +73,11 @@ Never copy real secrets into Git or frontend variables.
 | `AI_COMMENTARY_MAX_WAIT_MS` | No | `30000` | Max wait before flushing partial batch |
 | `AI_COMMENTARY_MAX_PENDING_AGE_MS` | No | `120000` | Expire older pending balls to `FALLBACK` |
 | `AI_COMMENTARY_POLL_INTERVAL_MS` | No | `5000` | Worker poll frequency (ms) |
+| `AI_INNINGS_SUMMARY_ENABLED` | No | `true` (non-test) | Enables post-commit innings summary worker & recovery sweep (P13.2) |
+| `AI_INNINGS_SUMMARY_POLL_INTERVAL_MS` | No | `10000` | Bounded recovery sweep cadence (ms) |
+| `AI_INNINGS_SUMMARY_MAX_AGE_MS` | No | `300000` | Max innings age eligible for automatic AI generation (5 min) |
+| `AI_INNINGS_SUMMARY_LEASE_MS` | No | `30000` | Processing lease duration for crash recovery |
+| `AI_INNINGS_SUMMARY_RECOVERY_BATCH_SIZE` | No | `5` | Max expired/stale/missing rows handled per sweep |
 
 ### Frontend (`frontend/` — embedded at build time)
 
@@ -80,7 +87,7 @@ Never copy real secrets into Git or frontend variables.
 | `VITE_WS_URL` | Yes | `wss://krikbuzz-live-backend-95ib.onrender.com/ws` |
 | `VITE_WS_STALE_TIMEOUT_MS` | No | `10000` (min `3000`; silence threshold before `Stale` badge) |
 
-All new P12.3.1 / P12.5.3 environment variables are optional and use safe defaults without requiring manual production updates.
+All new P12.3.1 / P12.5.3 / P13.2–P13.5 environment variables are optional and use safe defaults without requiring manual production updates. Note: P13.2 adds migration `1766710000000-CreateInningsSummariesTable.ts`, which has **not** yet been applied to production Neon. When deploying in P13.7, apply migration #6 **before** deploying the new backend, update any existing Render override for `AI_DAILY_COMMENTARY_BUDGET` from `225` to `180` so total daily budgets remain balanced (`180 + 110 + 90 + 30 + 15 + 25 = 450`), and keep `AI_DAILY_INNINGS_SUMMARY_BUDGET=30` and `AI_DAILY_PLAYER_ANALYSIS_BUDGET=15`. Deploy the **backend first**, verify `/api/health` and the new endpoints, and only then deploy the updated frontend.
 
 ---
 

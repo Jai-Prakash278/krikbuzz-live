@@ -36,6 +36,7 @@ jobs:
       SIMULATOR_ENABLED: 'false'
       DEMO_INIT_ENABLED: 'false'
       AI_COMMENTARY_ENABLED: 'false'
+      AI_INNINGS_SUMMARY_ENABLED: 'false'
 
     steps:
       - uses: actions/checkout@v4
@@ -66,6 +67,9 @@ jobs:
 
       - name: Frontend Tests
         run: pnpm test:frontend
+
+      - name: Benchmark Methodology Tests
+        run: node --test scripts/load-test/ws-load-test.test.mjs
 
       - name: Run migrations on isolated test DB
         run: pnpm db:migrate

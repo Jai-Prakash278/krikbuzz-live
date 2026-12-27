@@ -26,7 +26,7 @@ export function calculateEconomyRate(runsConceded: number, legalBalls: number): 
 export function formatOutcomeShort(outcome: DeliveryOutcome): string {
   switch (outcome) {
     case 'DOT':
-      return '•';
+      return '0';
     case 'SINGLE':
       return '1';
     case 'DOUBLE':

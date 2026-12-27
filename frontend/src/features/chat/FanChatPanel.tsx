@@ -117,19 +117,22 @@ export function FanChatPanel({
   const visibleMessages = mergeChatMessages([], messages).slice(-MAX_VISIBLE_CHAT_MESSAGES);
 
   return (
-    <section aria-label="Live fan chat" className="kb-card flex h-[460px] flex-col p-4">
+    <section
+      aria-label="Live fan chat"
+      className="kb-card flex max-h-[420px] min-h-[260px] flex-col p-4"
+    >
       <div className="mb-3 flex items-center justify-between gap-2">
         <div>
-          <h2 className="flex items-center gap-2 text-base font-bold text-[var(--kb-text)]">
-            <MessageSquare className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+          <h2 className="flex items-center gap-2 text-base font-bold text-kb-text">
+            <MessageSquare className="h-4 w-4 text-kb-accent" aria-hidden="true" />
             Fan Chat
           </h2>
-          <p className="flex items-center gap-1 text-[11px] text-[var(--kb-text-muted)]">
-            <ShieldCheck className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+          <p className="flex items-center gap-1 text-[11px] text-kb-text-muted">
+            <ShieldCheck className="h-3 w-3 text-kb-accent" aria-hidden="true" />
             AI-moderated • Max 5 messages / 10s
           </p>
         </div>
-        <span className="text-[11px] text-[var(--kb-text-muted)] tabular-nums">
+        <span className="kb-tabular text-[11px] text-kb-text-muted">
           {visibleMessages.length} msgs
         </span>
       </div>
@@ -137,7 +140,9 @@ export function FanChatPanel({
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
-        className="kb-card-elevated mb-3 flex-1 space-y-2.5 overflow-y-auto p-3"
+        tabIndex={0}
+        aria-label="Chat messages"
+        className="kb-card-inset kb-scroll-dark mb-3 flex-1 space-y-2.5 overflow-y-auto p-3"
       >
         {nextCursor ? (
           <div className="flex justify-center pb-1">

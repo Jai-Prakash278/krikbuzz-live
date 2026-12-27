@@ -102,8 +102,8 @@ describe('Match Centre Panels', () => {
     ];
 
     wrap(<CommentaryFeed balls={balls} />);
-    expect(screen.getByText('AI Commentary')).toBeInTheDocument();
-    expect(screen.getByText('Template')).toBeInTheDocument();
+    expect(screen.getByText('AI GENERATED')).toBeInTheDocument();
+    expect(screen.getByText('TEMPLATE')).toBeInTheDocument();
     expect(screen.getByText('Huge six off Mitchell.')).toBeInTheDocument();
   });
 
@@ -300,12 +300,12 @@ describe('Match Centre Panels', () => {
     await user.type(input, 'What is the score?');
     await user.click(screen.getByRole('button', { name: /submit question/i }));
     expect(await screen.findByText('IND are 40/1 after 4.0 overs.')).toBeInTheDocument();
-    expect(screen.getByText('AI Grounded')).toBeInTheDocument();
+    expect(screen.getByText('AI GROUNDED')).toBeInTheDocument();
 
     await user.type(input, 'What is the weather?');
     await user.click(screen.getByRole('button', { name: /submit question/i }));
     expect(await screen.findByText('That information is not tracked.')).toBeInTheDocument();
-    expect(screen.getByText('Database')).toBeInTheDocument();
+    expect(screen.getByText('DATA ANSWER')).toBeInTheDocument();
     expect(screen.getByText('Not tracked')).toBeInTheDocument();
 
     await user.type(input, 'Rate?');

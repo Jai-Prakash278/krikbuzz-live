@@ -2,7 +2,7 @@
 
 A real-time cricket match centre with persistent T20 simulation, native WebSocket broadcasting and ordered replay, over-based predictions, AI-moderated fan chat, batched AI commentary, and grounded match Q&A.
 
-> **Status:** Deployed and live on zero-cost free-tier infrastructure (latest backend commit: `5ba2e2ec6d5ea4caab6cde0bbb1deab15caaf959`). See [Known Limitations](#known-limitations) and [Assignment Acceptance Matrix](docs/TESTING.md#4-assignment-acceptance-matrix) for exact verification scope.
+> **Status:** Core app deployed and live on zero-cost free-tier infrastructure (latest deployed backend commit: `5ba2e2ec6d5ea4caab6cde0bbb1deab15caaf959`). **Local unreleased branch work** adds `G2` AI Innings Summary (specified stretch feature) plus AI Player Performance Analysis and Worm Chart (additional enhancements) — **not yet deployed to production**. See [Known Limitations](#known-limitations) and [Assignment Acceptance Matrix](docs/TESTING.md#4-assignment-acceptance-matrix) for exact verification scope.
 
 ## Live Demo
 
@@ -47,7 +47,11 @@ Captured from the compiled production build running locally (`c68fd67`, Phase P9
 - **Batched AI Commentary & Fallback:** Asynchronous PostgreSQL-backed worker batches up to `12` recent deliveries per Gemini call (pausing when zero WebSocket viewers are connected). Every delivery immediately persists deterministic `TEMPLATE` commentary labeled separately from `AI Commentary`. *`TEMPLATE` fallback is deterministic, not LLM-generated.*
 - **Grounded Ask the Match:** Computes authoritative statistics in PostgreSQL, blocks unsupported/prompt-injection inputs before calling Gemini, validates AI numbers and `X/Y` score pairs, falls back to verified `DATABASE` text, and caches per immutable snapshot (`matchId`, `cycleNumber`, `asOfSeq`).
 - **Performance Optimizations & Telemetry:** Bounded immutable `MatchMetadataCacheService` (FIFO, capacity `32`, concurrent coalescing), composite-index ball queries (`IDX_balls_over_lookup`), conservative PostgreSQL pool tuning (`keepAlive: true`), WS upgrade race guards, and sampled/threshold-based `PerfDiagnosticsService` with event-loop delay monitoring.
-- **Responsive Accessible UI & Admin Console:** Dark-first React interface verified across 6 viewports (`320px`–`1440px`) with zero horizontal overflow and zero `axe-core` violations on tested home, desktop match, and mobile match views; protected `/admin` simulator trigger (`POST /api/matches/:id/simulate`).
+- **Responsive Accessible UI & Admin Console:** Dark-first React interface verified across 6 viewports (`320px`–`1440px`) with zero horizontal overflow and zero `axe-core` violations on tested P10 home, desktop match, and mobile match views; protected `/admin` simulator trigger (`POST /api/matches/:id/simulate`).
+- **Analytics Suite *(implemented locally — not yet deployed to production)*:**
+  - **AI Innings Summary (`G2` — specified stretch feature):** Persistent `innings_summaries` table (migration #6, `6/6` local / `5/6` prod), deterministic `DATA SUMMARY` fallback with 3 highlights, fenced asynchronous Gemini worker (`30/day`), bounded `30s` recovery polling with manual `Refresh status`, non-evicting `3/60s/user` limiter (`429` / `503` saturation), and live `innings_summary` WS upgrades.
+  - **AI Player Performance Analysis *(additional enhancement — not a guaranteed formal bonus mark)*:** Public squad list (`GET /players`) and single-statement MVCC stats (`GET /players/:playerId/stats`), plus on-demand grounded analysis (`POST /players/:playerId/analysis`, `15/day`, `200`-entry / `5 min` TTL cache, max `4` concurrent new in-flight calls, `3/60s/user` non-evicting limiter).
+  - **Worm Chart *(additional enhancement — not a guaranteed formal bonus mark)*:** Read-only `REPEATABLE READ` progression chart (`GET /worm`), custom accessible SVG (no extra chart library), illegal-delivery coordinate handling, live buffered WS reconciliation (`MAX_WORM_BUFFER = 60`), `LOAD_ERROR` recovery, and historical cycle browsing (`0` AI calls).
 
 ## Technology Stack
 
@@ -95,7 +99,7 @@ krikbuzz-live/
 │   ├── src/
 │   │   ├── common/        # Exception filter, logger, telemetry (PerfDiagnosticsService)
 │   │   ├── config/        # Typed configs (app, auth, db, sim, ws, ai) & validation
-│   │   ├── database/      # DataSource, 5 migrations, idempotent admin seed
+│   │   ├── database/      # DataSource, 6 migrations, idempotent admin seed
 │   │   └── modules/       # ai, auth, chat, commentary, health, match-qa, matches, predictions, realtime, simulator, users
 │   ├── test/              # 9 live PostgreSQL E2E suites
 │   └── .env.example
@@ -221,9 +225,9 @@ pnpm db:seed:admin        # Explicitly seed an ADMIN user
 pnpm typecheck            # Strict TypeScript checks
 pnpm lint                 # ESLint checks
 pnpm build                # Production builds
-pnpm test:backend         # Backend Jest unit tests (17 suites, 75/75)
-pnpm test:backend:e2e     # Live PG E2E tests (9 suites, 40/40, uses krikbuzz_live_test)
-pnpm test:frontend        # Frontend Vitest + RTL tests (8 files, 37/37)
+pnpm test:backend         # Backend Jest unit tests (20 suites, 89/89)
+pnpm test:backend:e2e     # Live PG E2E tests (12 suites, 56/56, uses krikbuzz_live_test)
+pnpm test:frontend        # Frontend Vitest + RTL tests (10 files, 48/48)
 node --test scripts/load-test/ws-load-test.test.mjs  # Benchmark methodology tests (9/9)
 ```
 
@@ -240,7 +244,7 @@ node scripts/load-test/ws-load-test.mjs `
   --post-replay-balls 2
 ```
 
-**Latest Verified Automated Baseline:** **161/161 passing** (`75` backend unit, `40` backend PG E2E, `37` frontend, `9` benchmark methodology; `0` Gemini quota consumed).
+**Latest Verified Automated Baseline (local R1 final integrated testing, incl. unreleased Analytics & UI3.1–UI3.3):** **219/219 passing** (`89` backend unit, `56` backend PG E2E, `65` frontend, `9` benchmark methodology; `0` Gemini quota consumed). *(Deployed `5ba2e2e` baseline was `161/161`.)*
 
 **Production Benchmark Snapshot (commit `5ba2e2e`, `50` clients × `15` live balls + `10` reconnects):**
 - Connections: `50/50` (`0` failed, `0` unexpected closes) — **PASS**

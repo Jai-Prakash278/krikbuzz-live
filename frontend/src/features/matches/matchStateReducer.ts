@@ -68,8 +68,12 @@ function deriveFirstInningsSummary(
   const inn1Balls = cycleBalls.filter((b) => b.inningsNumber === 1);
   if (inn1Balls.length === 0) return null;
   const last = inn1Balls[inn1Balls.length - 1];
+  const battingShortName =
+    match.currentInningsNumber === 1
+      ? match.battingTeamShortName
+      : match.bowlingTeamShortName;
   return {
-    battingShortName: match.teamA.shortName,
+    battingShortName,
     totalRuns: last.scoreAfter,
     wickets: last.wicketsAfter,
     overs: formatOversFromLegalBalls(last.legalBallsAfter),
@@ -252,12 +256,27 @@ export function liveMatchReducer(
           ? firstInningsSummary.totalRuns + 1
           : state.targetRuns;
 
+      const firstInningsTeamShort =
+        state.firstInningsSummary?.battingShortName ??
+        (prevMatch.currentInningsNumber === 1
+          ? prevMatch.battingTeamShortName
+          : prevMatch.bowlingTeamShortName);
+      const secondInningsTeamShort =
+        firstInningsTeamShort === prevMatch.teamA.shortName
+          ? prevMatch.teamB.shortName
+          : prevMatch.teamA.shortName;
+
       const battingTeamShortName = isFirstInnings
-        ? prevMatch.teamA.shortName
-        : prevMatch.teamB.shortName;
-      const bowlingTeamShortName = isFirstInnings
-        ? prevMatch.teamB.shortName
-        : prevMatch.teamA.shortName;
+        ? isNewCycle
+          ? prevMatch.teamA.shortName
+          : firstInningsTeamShort
+        : isNewCycle
+          ? prevMatch.teamB.shortName
+          : secondInningsTeamShort;
+      const bowlingTeamShortName =
+        battingTeamShortName === prevMatch.teamA.shortName
+          ? prevMatch.teamB.shortName
+          : prevMatch.teamA.shortName;
 
       const extras = cycleBalls
         .filter((b) => b.inningsNumber === event.inningsNumber)

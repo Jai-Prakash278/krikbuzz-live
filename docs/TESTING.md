@@ -1,6 +1,6 @@
 # Krikbuzz Live — Testing & Verification Report
 
-This document summarizes the verified test strategy, commands, final automated baseline (**161/161**), assignment acceptance matrix, and final production benchmark against deployed commit **`5ba2e2ec6d5ea4caab6cde0bbb1deab15caaf959`**. Historical local baselines from earlier phases are explicitly labeled.
+This document summarizes the verified test strategy, commands, final local automated baseline (**219/219** from R1 final integrated local testing, including unreleased P13.2–P13.7.1 Analytics and UI3.1–UI3.3 work), assignment acceptance matrix, and production benchmark against deployed commit **`5ba2e2ec6d5ea4caab6cde0bbb1deab15caaf959`**. Historical local baselines from earlier phases are explicitly labeled.
 
 ---
 
@@ -31,17 +31,17 @@ pnpm audit --prod --audit-level=moderate
 
 ---
 
-## 3. Final Automated Test Baseline (`5ba2e2e`)
+## 3. Automated Test Baseline (R1 Final Integrated Local Testing: `219 / 219` — Deployed `5ba2e2e`: `161 / 161`)
 
 | Suite | Result | Verification Phase | Details |
 | --- | --- | --- | --- |
-| Backend Jest unit | **75 / 75 passed** (17 suites) | Rerun during release prep (`--detectOpenHandles --runInBand`) | Includes `MatchMetadataCacheService` & `PerfDiagnosticsService` specs; zero open handles |
-| Benchmark regression (`node:test`) | **9 / 9 passed** | Rerun during release prep (`118ms`) | Covers all 16 methodology scenarios + `AggregateError` formatting |
-| Backend PG E2E | **40 / 40 passed** (9 suites) | Passed in preceding P12.5.3 phase (no source changes since) | Health, auth, throttling, matches/simulator, realtime replay (incl. `1013` gap test), predictions, chat, commentary, Q&A |
-| Frontend Vitest + RTL | **37 / 37 passed** (8 files) | Passed in preceding P12.5.3 phase (no frontend changes since) | Includes offline/stale/gap UI, `REFRESH_SUMMARY` replay protection, offline submit guards |
-| **Total automated** | **161 / 161 passed** | — | `typecheck`, `lint`, `build`, `git diff --check`: **PASS**; health contract: `{"status":"ok"}` |
+| Backend Jest unit | **89 / 89 passed** (20 suites) | R1 | Includes non-evicting rate-limiter saturation, quota `RETRY_RESERVE` rollback, `InningsSummary`, `PlayerAnalysis`, and `WormChart` builder specs *(note: pre-existing Jest worker force-exit notice observed in parallel run)* |
+| Backend PG E2E | **56 / 56 passed** (12 suites) | R1 | Includes `innings-summary`, `player-analysis` (incl. max-4 concurrency & rollover snapshot), and `worm-chart` (incl. concurrent rollover `REPEATABLE READ` snapshot) |
+| Frontend Vitest + RTL | **65 / 65 passed** (12 files) | R1 | Includes UI3.1–UI3.3 Home & Live Match Centre redesign, Analytics panels, XSS inert text, stale queued-notice clear, bounded `30s` polling exhaustion + manual `Refresh status`, and `MAX_WORM_BUFFER` overflow recovery |
+| Benchmark regression (`node:test`) | **9 / 9 passed** | R1 | Covers all 16 methodology scenarios + `AggregateError` formatting; also included in `.github/workflows/ci.yml` |
+| **Total automated (local)** | **219 / 219 passed** | R1 | `typecheck`, `lint`, `build`, `git diff --check`: **PASS**; health contract: `{"status":"ok"}` |
 
-*Note on GitHub Actions CI:* `.github/workflows/ci.yml` runs sequential `pnpm test:backend` and `pnpm test:frontend`, migrations, and isolated PG E2E tests on every push to `main`. The status of the latest remote GitHub Actions run is **not independently verified** from this workspace.
+*Note on GitHub Actions CI:* `.github/workflows/ci.yml` runs sequential `pnpm test:backend`, `pnpm test:frontend`, `node --test scripts/load-test/ws-load-test.test.mjs`, migrations, and isolated PG E2E tests on every push to `main`. The status of the latest remote GitHub Actions run is **not independently verified** from this workspace.
 
 *Note on prediction lock-order coverage:* `backend/test/predictions.e2e-spec.ts` verifies auth/RBAC, DTO validation, window rules, duplicate rejection, concurrent duplicate prediction safety, transaction rollback, and settlement/leaderboard broadcasts. Dedicated barrier-synchronized tests exercising **both** lock-acquisition orders separately are not split into individual cases; safety relies on the shared PostgreSQL `matches` row `FOR UPDATE` lock.
 
@@ -74,7 +74,9 @@ Inspected directly against repository source code (`backend/`, `frontend/`, `pac
 | ID | Requirement (Optional / Bonus) | Repository Inspection | Status |
 | --- | --- | --- | --- |
 | **G1** | Multi-instance Redis architecture | No Redis client/adapter in `backend/package.json` or runtime code (only optional transitive peer metadata in `pnpm-lock.yaml` and future-work comment in `chat-rate-limit.service.ts`) | **NOT IMPLEMENTED** |
-| **G2** | AI innings summary with three highlights | `'innings_summary'` appears only as a reserved event-name literal in `realtime-events.ts`; frontend `FirstInningsSummary` holds numeric score/wickets/overs only — no AI summary generator, endpoint, or highlights UI exists | **NOT IMPLEMENTED** |
+| **G2** | AI innings summary with three highlights *(specified stretch feature)* | Implemented locally in `MatchAnalyticsModule` (`innings_summaries` migration #6, fenced async worker, `30/day`, `GET /innings-summaries`, `POST /innings-summaries/:inningsNumber/generate`, WS `innings_summary`, `InningsSummaryPanel.tsx`). Verified locally (`89` unit, `56` E2E, `65` frontend tests, real local integration). **Not yet deployed to production** | **PASS (local only — pending deploy)** |
+| **Enh. 1** | AI Player Performance Analysis *(additional enhancement — not a guaranteed formal bonus mark)* | Implemented locally (`GET /players`, `GET /players/:playerId/stats`, `POST /players/:playerId/analysis`, `15/day`, MVCC snapshot, cache `200`/`5min`, max `4` in-flight, `PlayerPerformancePanel.tsx`). **Not yet deployed to production** | **PASS (local only — pending deploy)** |
+| **Enh. 2** | Worm Chart *(additional enhancement — not a guaranteed formal bonus mark)* | Implemented locally (`GET /worm`, `REPEATABLE READ`, custom SVG, `0` AI calls, live WS buffer `MAX_WORM_BUFFER=60` + `LOAD_ERROR` recovery, `WormChart.tsx`). **Not yet deployed to production** | **PASS (local only — pending deploy)** |
 | **Bonus 1** | Wicket push notifications | No `serviceWorker`, `pushManager`, or Web Push API implementation (screen-reader `aria-live` wicket text in `MatchCentrePage.tsx` is accessibility, not push notifications) | **NOT IMPLEMENTED** |
 | **Bonus 2** | Offline PWA scorecard | No `manifest.webmanifest`, service worker, or PWA plugin (in-memory last-known score retention while offline is not an offline PWA scorecard) | **NOT IMPLEMENTED** |
 | **Bonus 3** | Voice interaction | No `SpeechRecognition` / `webkitSpeechRecognition` or voice input/output code anywhere | **NOT IMPLEMENTED** |
@@ -169,7 +171,7 @@ Executed against the deployed production endpoints using the corrected P12.5.1 m
 - **Compiled offline & stale-stream check (P12.3.1):** `context.setOffline(true)` switched immediately to `Offline` (0 retries while offline, score preserved); restoring recovered via `?since=6341` in `354ms` (`0` gaps/dups); `routeWebSocket` silencing switched `connected` → `stale` at `9795ms` and recovered on resume.
 - **Production 60s browser check (`a7c63c0`):** `25/25` live balls (`3187..3211`), `24` AI commentary updates, `0` gaps/dups/console errors, UI matched REST (`3211`, `55/3`).
 - **Manual physical Windows disconnect (`a7c63c0`):** Verified `Live → Offline → Reconnecting → Live`, recovering from `seq 3029` (Cycle 13) to `seq 3056` (Cycle 14).
-- **`axe-core` (P10, `cc1ab64`):** `0` violations on Home, Match Desktop (`1440×900`), and Match Mobile (`390×844`). *(Automated check only — not full WCAG certification.)*
+- **`axe-core` (P10, `cc1ab64`):** `0` violations on pre-Analytics Home, Match Desktop (`1440×900`), and Match Mobile (`390×844`). *(Automated check only — not full WCAG certification. `axe-core` is **not** installed locally for P13.6/P13.7.1, so Analytics views received DOM-level checks only — full automated `axe-core` on Analytics remains pending.)*
 - **Screenshots:** Genuine P9 captures under `docs/assets/`.
 
 ---

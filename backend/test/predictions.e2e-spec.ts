@@ -59,6 +59,7 @@ describe('Predictions, Settlement & Leaderboard (live PostgreSQL E2E)', () => {
     }
     await dataSource.query('DELETE FROM "chat_messages"');
     await dataSource.query('DELETE FROM "predictions"');
+    await dataSource.query('DELETE FROM "innings_summaries"');
     await dataSource.query('DELETE FROM "balls"');
     await dataSource.query('DELETE FROM "innings"');
     await dataSource.query('DELETE FROM "matches"');

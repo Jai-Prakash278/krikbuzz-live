@@ -144,6 +144,10 @@ export class RealtimeGatewayService
     return this.registry.getTotalConnections();
   }
 
+  getMatchConnectionCount(matchId: string): number {
+    return this.registry.getRoomConnectionCount(matchId);
+  }
+
   private async handleUpgrade(
     req: IncomingMessage,
     socket: Duplex,

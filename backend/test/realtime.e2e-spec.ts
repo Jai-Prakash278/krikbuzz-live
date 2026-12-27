@@ -117,6 +117,7 @@ describe('Realtime Native WebSocket (live PostgreSQL E2E)', () => {
     if (dbCheck[0]?.db !== 'krikbuzz_live_test') {
       throw new Error(`Safety abort: expected krikbuzz_live_test, got ${dbCheck[0]?.db}`);
     }
+    await dataSource.query('DELETE FROM "innings_summaries"');
     await dataSource.query('DELETE FROM "balls"');
     await dataSource.query('DELETE FROM "innings"');
     await dataSource.query('DELETE FROM "matches"');

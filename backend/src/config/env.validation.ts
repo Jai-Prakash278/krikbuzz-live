@@ -255,12 +255,12 @@ export class EnvironmentVariables {
   AI_MINUTE_TOTAL_BUDGET: number = 12;
 
   @Transform(({ value }: { value: unknown }) =>
-    value === undefined || value === '' ? 225 : Number(value),
+    value === undefined || value === '' ? 180 : Number(value),
   )
   @IsInt()
   @Min(0)
   @Max(100000)
-  AI_DAILY_COMMENTARY_BUDGET: number = 225;
+  AI_DAILY_COMMENTARY_BUDGET: number = 180;
 
   @Transform(({ value }: { value: unknown }) =>
     value === undefined || value === '' ? 110 : Number(value),
@@ -277,6 +277,22 @@ export class EnvironmentVariables {
   @Min(0)
   @Max(100000)
   AI_DAILY_MATCH_QA_BUDGET: number = 90;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 30 : Number(value),
+  )
+  @IsInt()
+  @Min(0)
+  @Max(100000)
+  AI_DAILY_INNINGS_SUMMARY_BUDGET: number = 30;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 15 : Number(value),
+  )
+  @IsInt()
+  @Min(0)
+  @Max(100000)
+  AI_DAILY_PLAYER_ANALYSIS_BUDGET: number = 15;
 
   @Transform(({ value }: { value: unknown }) =>
     value === undefined || value === '' ? 25 : Number(value),
@@ -335,6 +351,49 @@ export class EnvironmentVariables {
   @Min(500)
   @Max(60000)
   AI_COMMENTARY_POLL_INTERVAL_MS: number = 5000;
+
+  // Phase P13.2: Asynchronous AI Innings Summary Worker
+  @Transform(({ value }: { value: unknown }) => {
+    if (value === undefined || value === '') return undefined;
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'string') return value.toLowerCase() === 'true' || value === '1';
+    return false;
+  })
+  @IsOptional()
+  @IsBoolean()
+  AI_INNINGS_SUMMARY_ENABLED?: boolean;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 10000 : Number(value),
+  )
+  @IsInt()
+  @Min(1000)
+  @Max(300000)
+  AI_INNINGS_SUMMARY_POLL_INTERVAL_MS: number = 10000;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 300000 : Number(value),
+  )
+  @IsInt()
+  @Min(10000)
+  @Max(3600000)
+  AI_INNINGS_SUMMARY_MAX_AGE_MS: number = 300000;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 30000 : Number(value),
+  )
+  @IsInt()
+  @Min(5000)
+  @Max(300000)
+  AI_INNINGS_SUMMARY_LEASE_MS: number = 30000;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? 5 : Number(value),
+  )
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  AI_INNINGS_SUMMARY_RECOVERY_BATCH_SIZE: number = 5;
 
   // Phase P12.5.3: Database Pool & Lightweight Performance Diagnostics
   @Transform(({ value }: { value: unknown }) =>
@@ -403,6 +462,7 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
     'GEMINI_API_KEY',
     'GEMINI_MODEL',
     'AI_COMMENTARY_ENABLED',
+    'AI_INNINGS_SUMMARY_ENABLED',
     'PERF_LOG_ENABLED',
   ]) {
     if (normalizedConfig[key] === '') {
