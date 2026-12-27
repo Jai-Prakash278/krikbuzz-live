@@ -242,12 +242,24 @@ export function liveMatchReducer(
       const isFirstInnings = event.inningsNumber === 1;
       const maxLegalBalls = prevMatch.maxOvers * BALLS_PER_OVER;
 
+      const fallbackInn1Summary: FirstInningsSummary | null =
+        !isNewCycle && event.inningsNumber === 2 && prevMatch.currentInningsNumber === 1
+          ? {
+              battingShortName: prevMatch.battingTeamShortName,
+              totalRuns: prevMatch.score,
+              wickets: prevMatch.wickets,
+              overs: prevMatch.overs,
+            }
+          : null;
+
       const firstInningsSummary = isNewCycle
         ? isFirstInnings
           ? deriveFirstInningsSummary(prevMatch, cycleBalls)
           : null
         : event.inningsNumber === 2
-          ? state.firstInningsSummary ?? deriveFirstInningsSummary(prevMatch, cycleBalls)
+          ? state.firstInningsSummary ??
+            deriveFirstInningsSummary(prevMatch, cycleBalls) ??
+            fallbackInn1Summary
           : deriveFirstInningsSummary(prevMatch, cycleBalls);
 
       const targetRuns = isFirstInnings
@@ -278,9 +290,10 @@ export function liveMatchReducer(
           ? prevMatch.teamB.shortName
           : prevMatch.teamA.shortName;
 
-      const extras = cycleBalls
-        .filter((b) => b.inningsNumber === event.inningsNumber)
-        .reduce((sum, b) => sum + b.extraRuns, 0);
+      const extras =
+        !isNewCycle && event.inningsNumber === prevMatch.currentInningsNumber
+          ? prevMatch.extras + event.extraRuns
+          : event.extraRuns;
 
       const currentRunRate = calculateRunRate(event.scoreAfter, event.legalBallsAfter);
       let requiredRunRate: number | null = null;
@@ -326,6 +339,12 @@ export function liveMatchReducer(
         resultSummary: isNewCycle ? null : prevMatch.resultSummary,
       };
 
+      const clearStaleWindow =
+        isNewCycle ||
+        (state.predictionWindow !== null &&
+          state.predictionWindow.innings !== null &&
+          state.predictionWindow.innings < event.inningsNumber);
+
       return {
         ...state,
         match: updatedMatch,
@@ -333,6 +352,7 @@ export function liveMatchReducer(
         firstInningsSummary,
         targetRuns,
         lastSeq: event.seq,
+        predictionWindow: clearStaleWindow ? null : state.predictionWindow,
         leaderboard: isNewCycle ? [] : state.leaderboard,
         leaderboardCycle: isNewCycle ? event.cycleNumber : state.leaderboardCycle,
         scoreTick: scoreChanged ? state.scoreTick + 1 : state.scoreTick,

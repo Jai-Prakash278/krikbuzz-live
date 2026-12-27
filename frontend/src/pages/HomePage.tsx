@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Skeleton } from 'antd';
 import {
   Activity,
@@ -10,18 +10,27 @@ import {
   Trophy,
   WifiOff,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { SurfaceCard } from '../components/common/SurfaceCard';
 import { getTeamAccentClasses } from '../components/common/teamAccent';
 import { ErrorState } from '../components/ErrorState';
 import { AppLayout } from '../components/layout/AppLayout';
 import { useAuth } from '../contexts/AuthContext';
+import {
+  type FirstInningsSummary,
+  initialLiveMatchState,
+  liveMatchReducer,
+} from '../features/matches/matchStateReducer';
+import { useMatchSocket } from '../hooks/useMatchSocket';
 import { normalizeApiError } from '../lib/apiError';
 import { fetchInningsSummaries } from '../services/analyticsService';
-import { fetchMatches } from '../services/matchesService';
+import { fetchMatchById, fetchMatches } from '../services/matchesService';
 import { fetchLeaderboard, fetchPredictionWindow } from '../services/predictionsService';
+import type { WebSocketFactory } from '../services/websocketClient';
 import type { MatchSummary } from '../types/match';
+import type { LeaderboardEntry, PredictionWindow } from '../types/predictions';
+import type { ConnectionStatus } from '../types/realtime';
 import { BALLS_PER_OVER } from '../utils/cricket';
 
 const BUCKET_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
@@ -98,12 +107,42 @@ function useIsOnline(): boolean {
   return online;
 }
 
+function useIsTabVisible(): boolean {
+  const [visible, setVisible] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.visibilityState !== 'hidden' : true,
+  );
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      setVisible(document.visibilityState !== 'hidden');
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
+  return visible;
+}
+
 function FeaturedMatchCard({
   match,
+  liveFirstInningsSummary,
+  liveTargetRuns,
+  connectionStatus,
+  hasGap,
+  onRetryConnection,
   isOnline,
+  isTabVisible,
 }: {
   match: MatchSummary;
+  liveFirstInningsSummary: FirstInningsSummary | null;
+  liveTargetRuns: number | null;
+  connectionStatus: ConnectionStatus;
+  hasGap: boolean;
+  onRetryConnection: () => void;
   isOnline: boolean;
+  isTabVisible: boolean;
 }) {
   const isLive = match.status === 'LIVE';
   const isCompleted = match.status === 'COMPLETED';
@@ -114,7 +153,7 @@ function FeaturedMatchCard({
   const summaryQuery = useQuery({
     queryKey: ['home-inn-summaries', match.id, match.currentCycle],
     queryFn: ({ signal }) => fetchInningsSummaries(match.id, match.currentCycle, signal),
-    enabled: (isSecondInnings || isCompleted) && isOnline,
+    enabled: (isSecondInnings || isCompleted) && isOnline && isTabVisible,
     staleTime: 60_000,
     retry: false,
   });
@@ -127,9 +166,11 @@ function FeaturedMatchCard({
   const teamAIsFirstBatting =
     inn1Summary?.statsSnapshot.battingTeamShortName
       ? inn1Summary.statsSnapshot.battingTeamShortName === match.teamA.shortName
-      : match.currentInningsNumber === 1
-        ? match.battingTeamShortName === match.teamA.shortName
-        : match.battingTeamShortName === match.teamB.shortName;
+      : liveFirstInningsSummary
+        ? liveFirstInningsSummary.battingShortName === match.teamA.shortName
+        : match.currentInningsNumber === 1
+          ? match.battingTeamShortName === match.teamA.shortName
+          : match.battingTeamShortName === match.teamB.shortName;
 
   const firstTeam = teamAIsFirstBatting ? match.teamA : match.teamB;
   const secondTeam = teamAIsFirstBatting ? match.teamB : match.teamA;
@@ -140,18 +181,47 @@ function FeaturedMatchCard({
   const firstScore = isSecondInnings || isCompleted
     ? inn1Summary
       ? `${inn1Summary.statsSnapshot.totalRuns}/${inn1Summary.statsSnapshot.wickets}`
-      : '—'
+      : liveFirstInningsSummary
+        ? `${liveFirstInningsSummary.totalRuns}/${liveFirstInningsSummary.wickets}`
+        : '—'
     : `${match.score}/${match.wickets}`;
   const firstOversLong = isSecondInnings || isCompleted
     ? inn1Summary
       ? `${inn1Summary.statsSnapshot.overs} ov`
-      : '1st Inn'
+      : liveFirstInningsSummary
+        ? `${liveFirstInningsSummary.overs} ov`
+        : '1st Inn'
     : `${match.overs} ov`;
   const firstOversShort = isSecondInnings || isCompleted
     ? inn1Summary
       ? `(${inn1Summary.statsSnapshot.overs})`
-      : ''
+      : liveFirstInningsSummary
+        ? `(${liveFirstInningsSummary.overs})`
+        : ''
     : `(${match.overs})`;
+
+  const effectiveTargetRuns = match.targetRuns ?? liveTargetRuns;
+  const effectiveStatusBadge = isCompleted
+    ? 'COMPLETED'
+    : !isLive
+      ? match.status
+      : connectionStatus === 'connected' && !hasGap
+        ? 'LIVE'
+        : connectionStatus === 'offline'
+          ? 'LIVE • Offline'
+          : connectionStatus === 'stale'
+            ? 'LIVE • Stale'
+            : hasGap || connectionStatus === 'reconnecting'
+              ? 'LIVE • Reconnecting'
+              : connectionStatus === 'connecting'
+                ? 'LIVE • Connecting'
+                : 'LIVE • Last known';
+  const isFeedHealthy = connectionStatus === 'connected' && !hasGap;
+  const showRetryInline =
+    isLive &&
+    (connectionStatus === 'offline' ||
+      connectionStatus === 'stale' ||
+      connectionStatus === 'disconnected');
 
   const secondScore = isCompleted
     ? inn2Summary
@@ -176,16 +246,16 @@ function FeaturedMatchCard({
       : '';
 
   // Truthful chase math using integer legalBalls (never decimal overs!)
-  const hasChaseTarget = isSecondInnings && !isCompleted && match.targetRuns !== null;
+  const hasChaseTarget = isSecondInnings && !isCompleted && effectiveTargetRuns !== null;
   const runsRemaining =
-    hasChaseTarget && match.targetRuns !== null
-      ? Math.max(0, match.targetRuns - match.score)
+    hasChaseTarget && effectiveTargetRuns !== null
+      ? Math.max(0, effectiveTargetRuns - match.score)
       : null;
   const ballsRemaining = hasChaseTarget
     ? Math.max(0, maxLegalBalls - match.legalBalls)
     : null;
   const isTargetReached =
-    hasChaseTarget && match.targetRuns !== null && match.score >= match.targetRuns;
+    hasChaseTarget && effectiveTargetRuns !== null && match.score >= effectiveTargetRuns;
   const isAllOut = hasChaseTarget && match.wickets >= 10;
 
   let statusLine: string;
@@ -231,30 +301,40 @@ function FeaturedMatchCard({
         <div className="flex flex-wrap items-center gap-2.5">
           <span
             data-match-status={match.status}
+            data-connection-status={connectionStatus}
             className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
-              isLive && isOnline
+              isLive && isFeedHealthy
                 ? 'border border-emerald-500/45 bg-emerald-500/15 text-kb-accent'
-                : isLive && !isOnline
+                : isLive && !isFeedHealthy
                   ? 'border border-amber-500/45 bg-amber-500/15 text-amber-200'
                   : 'border border-kb-border bg-kb-elevated text-kb-text-secondary'
             }`}
           >
-            {isLive && isOnline ? (
+            {isLive && isFeedHealthy ? (
               <span
                 className="kb-live-pulse h-1.5 w-1.5 rounded-full bg-kb-accent"
                 aria-hidden="true"
               />
             ) : null}
-            {isLive && !isOnline ? 'Last known • Offline' : match.status}
+            {effectiveStatusBadge}
           </span>
+          {showRetryInline ? (
+            <button
+              type="button"
+              onClick={onRetryConnection}
+              className="rounded-md border border-kb-border bg-kb-elevated px-2 py-0.5 text-[11px] font-semibold text-kb-text hover:border-kb-accent"
+            >
+              Retry
+            </button>
+          ) : null}
           <span className="text-xs font-medium text-kb-text-secondary">
             {match.format} • Simulated Match
           </span>
         </div>
 
         <span className="kb-tabular hidden text-xs font-medium text-kb-text-muted sm:inline">
-          {match.targetRuns !== null
-            ? `Target ${match.targetRuns}`
+          {effectiveTargetRuns !== null
+            ? `Target ${effectiveTargetRuns}`
             : `Innings ${match.currentInningsNumber}`}
         </span>
       </div>
@@ -345,24 +425,47 @@ function FeaturedMatchCard({
 
 function PredictionPreviewCard({
   match,
+  liveWindow,
   isOnline,
+  isTabVisible,
 }: {
   match: MatchSummary | undefined;
+  liveWindow: PredictionWindow | null;
   isOnline: boolean;
+  isTabVisible: boolean;
 }) {
   const matchId = match?.id ?? 'demo';
   const matchHref = `/match/${encodeURIComponent(matchId)}`;
 
   const isCompleted = match?.status === 'COMPLETED';
   const windowQuery = useQuery({
-    queryKey: ['home-prediction-window', matchId],
+    queryKey: [
+      'home-prediction-window',
+      matchId,
+      match?.currentCycle ?? 0,
+      match?.currentInningsNumber ?? 0,
+    ],
     queryFn: () => fetchPredictionWindow(matchId),
-    enabled: Boolean(match) && !isCompleted && isOnline,
+    enabled: Boolean(match) && !isCompleted && isOnline && isTabVisible,
     staleTime: 10_000,
     retry: false,
   });
 
-  const win = windowQuery.data;
+  const restWin = windowQuery.data;
+  const win =
+    liveWindow &&
+    match &&
+    liveWindow.matchId === match.id &&
+    liveWindow.cycleNumber === match.currentCycle &&
+    (liveWindow.innings === null || liveWindow.innings === match.currentInningsNumber)
+      ? liveWindow
+      : restWin &&
+          match &&
+          restWin.matchId === match.id &&
+          restWin.cycleNumber === match.currentCycle &&
+          (restWin.innings === null || restWin.innings === match.currentInningsNumber)
+        ? restWin
+        : null;
   const displayOver =
     !isCompleted && win && win.isOpen && win.over !== null ? win.over + 1 : null;
   const battingName = !match
@@ -419,23 +522,37 @@ function PredictionPreviewCard({
 
 function LeaderboardPreviewCard({
   match,
+  liveLeaderboard,
+  liveLeaderboardCycle,
   isOnline,
+  isTabVisible,
 }: {
   match: MatchSummary | undefined;
+  liveLeaderboard: readonly LeaderboardEntry[];
+  liveLeaderboardCycle: number | null;
   isOnline: boolean;
+  isTabVisible: boolean;
 }) {
   const matchId = match?.id ?? 'demo';
   const matchHref = `/match/${encodeURIComponent(matchId)}`;
 
   const lbQuery = useQuery({
-    queryKey: ['home-leaderboard', matchId],
+    queryKey: ['home-leaderboard', matchId, match?.currentCycle ?? 0],
     queryFn: () => fetchLeaderboard(matchId),
-    enabled: Boolean(match) && isOnline,
+    enabled: Boolean(match) && isOnline && isTabVisible,
     staleTime: 15_000,
     retry: false,
   });
 
-  const entries = (lbQuery.data?.leaderboard ?? []).slice(0, 3);
+  const effectiveEntries =
+    match && liveLeaderboardCycle === match.currentCycle && liveLeaderboard.length > 0
+      ? liveLeaderboard
+      : match && liveLeaderboardCycle === match.currentCycle && lbQuery.data?.cycleNumber === match.currentCycle
+        ? lbQuery.data.leaderboard
+        : lbQuery.data && (!match || lbQuery.data.cycleNumber === match.currentCycle)
+          ? lbQuery.data.leaderboard
+          : [];
+  const entries = effectiveEntries.slice(0, 3);
 
   return (
     <SurfaceCard className="hidden p-4 sm:p-5 lg:block">
@@ -498,17 +615,163 @@ function LeaderboardPreviewCard({
   );
 }
 
-export function HomePage() {
+export interface HomePageProps {
+  createSocket?: WebSocketFactory;
+}
+
+export function HomePage({ createSocket }: HomePageProps = {}) {
   const { isAuthenticated } = useAuth();
+  const queryClient = useQueryClient();
   const isOnline = useIsOnline();
+  const isTabVisible = useIsTabVisible();
   const [isSlowLoad, setIsSlowLoad] = useState(false);
+
+  const [state, dispatch] = useReducer(liveMatchReducer, initialLiveMatchState);
+  const [socketInitialSince, setSocketInitialSince] = useState<number | null>(null);
+  const [socketMatchId, setSocketMatchId] = useState<string | null>(null);
+
+  const lastSeqRef = useRef(state.lastSeq);
+  lastSeqRef.current = state.lastSeq;
+  const activeMatchIdRef = useRef<string | null>(socketMatchId);
+  activeMatchIdRef.current = socketMatchId;
+  const syncWithServerSeqRef = useRef<(serverLatestSeq: number) => void>(() => {});
+  const needsPostSyncRefreshRef = useRef<boolean>(false);
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['matches'],
     queryFn: fetchMatches,
     staleTime: 10_000,
-    enabled: isOnline,
+    enabled: isOnline && isTabVisible,
   });
+
+  const restMatches = data?.matches ?? [];
+  const restPrimaryMatch = restMatches.find((m) => m.id === 'demo') ?? restMatches[0];
+
+  useEffect(() => {
+    if (!restPrimaryMatch) return;
+    dispatch({ type: 'INIT_FROM_REST', match: restPrimaryMatch, balls: [] });
+    if (socketMatchId !== restPrimaryMatch.id) {
+      setSocketMatchId(restPrimaryMatch.id);
+      setSocketInitialSince(restPrimaryMatch.latestSeq);
+    }
+  }, [restPrimaryMatch, socketMatchId]);
+
+  const activeMatch =
+    state.match && (!restPrimaryMatch || state.match.id === restPrimaryMatch.id)
+      ? state.match
+      : restPrimaryMatch;
+
+  const refreshHomeSnapshots = useCallback(
+    (targetMatchId: string) => {
+      void fetchPredictionWindow(targetMatchId)
+        .then((win) => {
+          if (activeMatchIdRef.current === targetMatchId) {
+            dispatch({ type: 'SET_PREDICTION_WINDOW', window: win });
+          }
+        })
+        .catch(() => {});
+      void fetchLeaderboard(targetMatchId)
+        .then((lb) => {
+          if (activeMatchIdRef.current === targetMatchId) {
+            dispatch({
+              type: 'SET_LEADERBOARD',
+              cycleNumber: lb.cycleNumber,
+              leaderboard: lb.leaderboard,
+            });
+          }
+        })
+        .catch(() => {});
+      void queryClient.invalidateQueries({ queryKey: ['home-inn-summaries', targetMatchId] });
+    },
+    [queryClient],
+  );
+
+  const handleReconnect = useCallback(() => {
+    const targetId = activeMatchIdRef.current;
+    if (!targetId) return;
+    refreshHomeSnapshots(targetId);
+    void fetchMatchById(targetId)
+      .then((summary) => {
+        if (activeMatchIdRef.current !== targetId) return;
+        if (summary.latestSeq > lastSeqRef.current) {
+          needsPostSyncRefreshRef.current = true;
+        } else {
+          dispatch({ type: 'REFRESH_SUMMARY', match: summary });
+        }
+        syncWithServerSeqRef.current(summary.latestSeq);
+      })
+      .catch(() => {});
+  }, [refreshHomeSnapshots]);
+
+  const handleSynced = useCallback(() => {
+    if (!needsPostSyncRefreshRef.current || !activeMatchIdRef.current) return;
+    needsPostSyncRefreshRef.current = false;
+    refreshHomeSnapshots(activeMatchIdRef.current);
+  }, [refreshHomeSnapshots]);
+
+  const {
+    status: connectionStatus,
+    hasGap,
+    reconnectNow,
+    syncWithServerSeq,
+  } = useMatchSocket({
+    matchId: socketMatchId,
+    initialSince: socketInitialSince ?? 0,
+    enabled: socketInitialSince !== null && socketMatchId !== null && isOnline && isTabVisible,
+    isMatchLive: activeMatch?.status === 'LIVE',
+    deferLiveUntilSynced: true,
+    createSocket,
+    onBall: (event) => {
+      const prev = state.match;
+      dispatch({ type: 'APPLY_BALL', event });
+      if (
+        prev &&
+        (event.cycleNumber !== prev.currentCycle ||
+          event.inningsNumber !== prev.currentInningsNumber)
+      ) {
+        void queryClient.invalidateQueries({
+          queryKey: ['home-inn-summaries', event.matchId],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ['home-prediction-window', event.matchId],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ['home-leaderboard', event.matchId],
+        });
+      }
+    },
+    onPredictionWindow: (event) => {
+      dispatch({ type: 'SET_PREDICTION_WINDOW', window: event });
+    },
+    onLeaderboard: (event) => {
+      dispatch({
+        type: 'SET_LEADERBOARD',
+        cycleNumber: event.cycleNumber,
+        leaderboard: event.leaderboard,
+      });
+    },
+    onInningsSummary: (event) => {
+      void queryClient.invalidateQueries({
+        queryKey: ['home-inn-summaries', event.matchId, event.cycleNumber],
+      });
+    },
+    onReconnect: handleReconnect,
+    onSynced: handleSynced,
+  });
+  syncWithServerSeqRef.current = syncWithServerSeq;
+
+  useEffect(() => {
+    if (!activeMatch || activeMatch.status !== 'COMPLETED' || activeMatch.resultSummary || !isOnline || !isTabVisible) {
+      return;
+    }
+    void fetchMatchById(activeMatch.id)
+      .then((summary) => {
+        if (activeMatchIdRef.current === summary.id) {
+          dispatch({ type: 'REFRESH_SUMMARY', match: summary });
+        }
+      })
+      .catch(() => {});
+  }, [activeMatch, isOnline, isTabVisible]);
 
   useEffect(() => {
     if (!isLoading) {
@@ -519,8 +782,7 @@ export function HomePage() {
     return () => clearTimeout(timer);
   }, [isLoading]);
 
-  const matches = data?.matches ?? [];
-  const primaryMatch = matches.find((m) => m.id === 'demo') ?? matches[0];
+  const primaryMatch = activeMatch;
   const primaryHref = primaryMatch
     ? `/match/${encodeURIComponent(primaryMatch.id)}`
     : '/match/demo';
@@ -607,13 +869,33 @@ export function HomePage() {
                 </p>
               </SurfaceCard>
             ) : (
-              <FeaturedMatchCard match={primaryMatch} isOnline={isOnline} />
+              <FeaturedMatchCard
+                match={primaryMatch}
+                liveFirstInningsSummary={state.firstInningsSummary}
+                liveTargetRuns={state.targetRuns}
+                connectionStatus={connectionStatus}
+                hasGap={hasGap}
+                onRetryConnection={reconnectNow}
+                isOnline={isOnline}
+                isTabVisible={isTabVisible}
+              />
             )}
           </div>
 
           <div className="space-y-4">
-            <PredictionPreviewCard match={primaryMatch} isOnline={isOnline} />
-            <LeaderboardPreviewCard match={primaryMatch} isOnline={isOnline} />
+            <PredictionPreviewCard
+              match={primaryMatch}
+              liveWindow={state.predictionWindow}
+              isOnline={isOnline}
+              isTabVisible={isTabVisible}
+            />
+            <LeaderboardPreviewCard
+              match={primaryMatch}
+              liveLeaderboard={state.leaderboard}
+              liveLeaderboardCycle={state.leaderboardCycle}
+              isOnline={isOnline}
+              isTabVisible={isTabVisible}
+            />
           </div>
         </section>
 
